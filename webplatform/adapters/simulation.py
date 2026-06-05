@@ -16,26 +16,52 @@ _PKG = os.path.join("space_target_detection")
 
 
 def _config_writer(params, cwd) -> str:
-    # Minimal YAML the script understands (flat simulation.* keys take precedence).
-    sim = {
-        "image_shape": params.get("image_shape", [512, 512]),
-        "num_frames": int(params.get("num_frames", 5)),
-        "num_stars": int(params.get("num_stars", 300)),
-        "num_targets": int(params.get("num_targets", 1)),
-        "random_seed": int(params.get("random_seed", 42)),
-        "use_catalog": bool(params.get("use_catalog", False)),
-        "catalog_path": params.get("catalog_path", "data/raw/star_catalog.csv"),
-        "target_amplitude": float(params.get("target_amplitude", 80.0)),
-        "target_sigma": float(params.get("target_sigma", 1.0)),
-    }
-    lines = ["project:", "  name: space_sim", f"  random_seed: {sim['random_seed']}",
-             "paths:", "  raw_dir: data/raw", "  simulated_dir: data/simulated",
-             "  figures_dir: outputs/figures", "simulation:"]
-    for k, v in sim.items():
-        lines.append(f"  {k}: {v}")
+    """Generate a per-run config by overriding the module's own complete
+    ``configs/default.yaml``.
+
+    Basing on the full default config (rather than hand-rolling a minimal one) is
+    required: ``run_simulation.py`` reads e.g.
+    ``sim_cfg.get("num_stars", star_cfg["num_stars"])`` where the default is
+    eagerly evaluated, so the nested ``stars``/``targets``/``image`` blocks MUST be
+    present or it raises ``KeyError`` even when the flat key is set. Overrides are
+    applied to both the flat keys and their nested counterparts to keep them
+    consistent.
+    """
+    import yaml
+
+    base_path = os.path.join(cwd, "configs", "default.yaml")
+    with open(base_path, "r", encoding="utf-8") as fh:
+        cfg = yaml.safe_load(fh) or {}
+    sim = cfg.setdefault("simulation", {})
+
+    if "image_shape" in params:
+        sim["image_shape"] = [int(params["image_shape"][0]), int(params["image_shape"][1])]
+    if "num_frames" in params:
+        n = int(params["num_frames"])
+        sim["num_frames"] = n
+        sim.setdefault("sequence", {})["num_frames"] = n
+    if "num_stars" in params:
+        n = int(params["num_stars"])
+        sim["num_stars"] = n
+        sim.setdefault("stars", {})["num_stars"] = n
+    if "num_targets" in params:
+        n = int(params["num_targets"])
+        sim["num_targets"] = n
+        sim.setdefault("targets", {})["num_targets"] = n
+    if "random_seed" in params:
+        sim["random_seed"] = int(params["random_seed"])
+    if "use_catalog" in params:
+        sim["use_catalog"] = bool(params["use_catalog"])
+    if "catalog_path" in params:
+        sim["catalog_path"] = params["catalog_path"]
+    if "target_amplitude" in params:
+        sim["target_amplitude"] = float(params["target_amplitude"])
+    if "target_sigma" in params:
+        sim["target_sigma"] = float(params["target_sigma"])
+
     path = os.path.join(cwd, "webplatform_sim_config.yaml")
     with open(path, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines) + "\n")
+        yaml.safe_dump(cfg, fh, sort_keys=False, allow_unicode=True)
     return path
 
 

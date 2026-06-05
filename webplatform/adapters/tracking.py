@@ -1,14 +1,19 @@
-"""Stage 4 (standalone) — multi-algorithm tracking study via tracking/run_all.py."""
+"""Stage 4 (standalone) — multi-algorithm tracking study via tracking/run_all.py.
+
+Invoked with the ``-m`` module form (cwd = PROJECT_ROOT) so that PROJECT_ROOT lands
+on ``sys.path`` and ``run_all.py``'s ``from tracking import ...`` resolves. Running it
+as a bare script (``python tracking/run_all.py``) fails with ``ModuleNotFoundError:
+No module named 'tracking'`` because only the ``tracking/`` dir would be on the path.
+"""
 from __future__ import annotations
 
-import os
 import sys
 
 from webplatform.adapters.base import Adapter
 
 
 def _build_argv(params, dataset, cwd) -> list[str]:
-    return [sys.executable, os.path.join("tracking", "run_all.py")]
+    return [sys.executable, "-m", "tracking.run_all"]
 
 
 ADAPTER = Adapter(

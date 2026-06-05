@@ -1,6 +1,9 @@
 # webplatform runtime
 webplatform/store/
 webplatform/platform.db
+# per-run simulation config the simulation adapter writes into the package dir
+webplatform_sim_config.yaml
+space_target_detection/webplatform_sim_config.yaml
 webplatform/__pycache__/
 .superpowers/
 __pycache__/

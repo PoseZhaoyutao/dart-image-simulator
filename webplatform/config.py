@@ -24,3 +24,6 @@ SNAPSHOT_BULK = os.environ.get("WEBPLATFORM_SNAPSHOT_BULK", "0") == "1"
 
 def ensure_runtime_dirs() -> None:
     os.makedirs(STORE_DIR, exist_ok=True)
+
+
+LOG_ROOT_DEFAULT = os.path.join(WEBPLATFORM_DIR, "store", "_logs")

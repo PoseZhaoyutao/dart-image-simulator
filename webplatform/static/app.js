@@ -98,4 +98,44 @@ async function pollStatus(eid) {
   if (!["done", "failed"].includes(detail.status)) setTimeout(() => pollStatus(eid), 800);
 }
 
+// ---- Results browser ----
+async function viewResults() {
+  const exps = await api("/api/experiments");
+  main.innerHTML = `<h1>Results</h1>
+    <div class="row"><label>Experiment:
+      <select id="rexp">${exps.map(e => `<option value="${e.id}">#${e.id} ${e.name} (${e.status})</option>`).join("")}</select>
+    </label></div>
+    <div id="rbody"></div>`;
+  const load = async () => {
+    const eid = rexp.value;
+    const arts = await api(`/api/experiments/${eid}/artifacts`);
+    const imgs = arts.filter(a => (a.mime || "").startsWith("image"));
+    const tables = arts.filter(a => a.type === "table");
+    const reports = arts.filter(a => a.type === "report");
+    document.getElementById("rbody").innerHTML = `
+      ${imgs.length ? `<h1>Figures & images</h1><div class="gallery">${imgs.map(a =>
+        `<div class="card"><img src="/api/artifacts/${a.id}" loading="lazy" />
+          <div class="cap">${a.stage_run_id ? "" : ""}${a.rel_path}</div></div>`).join("")}</div>` : ""}
+      ${tables.length ? `<h1 style="margin-top:18px">Tables</h1>${tables.map(a =>
+        `<div class="card"><div class="cap">${a.rel_path}</div>
+          <a href="/api/artifacts/${a.id}" target="_blank">download CSV</a></div>`).join("")}` : ""}
+      ${reports.length ? `<h1 style="margin-top:18px">Reports</h1>${reports.map(a =>
+        `<div class="card"><a href="/api/artifacts/${a.id}" target="_blank">${a.rel_path}</a></div>`).join("")}` : ""}
+      ${arts.length === 0 ? "<p>No artifacts yet.</p>" : ""}`;
+  };
+  rexp.onchange = load; load();
+}
+
+// ---- Logs ----
+async function viewLogs() {
+  const exps = await api("/api/experiments");
+  main.innerHTML = `<h1>Logs</h1>
+    <div class="row"><label>Experiment:
+      <select id="lexp">${exps.map(e => `<option value="${e.id}">#${e.id} ${e.name}</option>`).join("")}</select>
+    </label></div>
+    <div id="console"></div>`;
+  const attach = () => attachLogs(lexp.value);
+  lexp.onchange = attach; attach();
+}
+
 navigate("run");

@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from webplatform import db as db_mod
 from webplatform.config import (DB_PATH, LOG_ROOT_DEFAULT, STATIC_DIR, STORE_DIR,
                                 PROJECT_ROOT)
-from webplatform.logbus import BUS
+from webplatform.logbus import LogBus
 from webplatform.pipelines import seed_pipelines
 from webplatform.runner import Worker
 
@@ -27,13 +27,14 @@ def create_app(*, db_path: str | None = None, store_root: str | None = None,
     db_mod.init_db(conn)
     seed_pipelines(conn)
 
-    worker = Worker(lambda: db_mod.connect(db_path), bus=BUS, store_root=store_root,
+    bus = LogBus()
+    worker = Worker(lambda: db_mod.connect(db_path), bus=bus, store_root=store_root,
                     run_root=run_root, log_root=log_root)
     worker.start()
 
     app = FastAPI(title="Small Target Detection — Research Platform")
     app.state.conn = conn
-    app.state.bus = BUS
+    app.state.bus = bus
     app.state.worker = worker
     app.state.store_root = store_root
 

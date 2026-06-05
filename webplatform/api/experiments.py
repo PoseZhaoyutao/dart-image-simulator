@@ -1,10 +1,11 @@
 """Experiment creation/enqueue + listing + detail."""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from webplatform import registry as R
+from webplatform.api import get_conn
 
 router = APIRouter(prefix="/api")
 
@@ -18,8 +19,7 @@ class ExperimentIn(BaseModel):
 
 
 @router.post("/experiments")
-def create_experiment(body: ExperimentIn, request: Request):
-    conn = request.app.state.conn
+def create_experiment(body: ExperimentIn, request: Request, conn = Depends(get_conn)):
     stage_keys = body.stage_keys
     if not stage_keys and body.pipeline_id is not None:
         pipe = R.get_pipeline(conn, body.pipeline_id)
@@ -36,14 +36,12 @@ def create_experiment(body: ExperimentIn, request: Request):
 
 
 @router.get("/experiments")
-def list_experiments(request: Request):
-    conn = request.app.state.conn
+def list_experiments(conn = Depends(get_conn)):
     return [e.__dict__ for e in R.list_experiments(conn)]
 
 
 @router.get("/experiments/{eid}")
-def get_experiment(eid: int, request: Request):
-    conn = request.app.state.conn
+def get_experiment(eid: int, conn = Depends(get_conn)):
     exp = R.get_experiment(conn, eid)
     if exp is None:
         raise HTTPException(404, "experiment not found")

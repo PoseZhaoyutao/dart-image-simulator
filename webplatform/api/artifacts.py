@@ -3,23 +3,22 @@ from __future__ import annotations
 
 import os
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from webplatform import registry as R
+from webplatform.api import get_conn
 
 router = APIRouter(prefix="/api")
 
 
 @router.get("/experiments/{eid}/artifacts")
-def list_artifacts(eid: int, request: Request):
-    conn = request.app.state.conn
+def list_artifacts(eid: int, conn = Depends(get_conn)):
     return [a.__dict__ for a in R.list_artifacts(conn, eid)]
 
 
 @router.get("/artifacts/{aid}")
-def get_artifact(aid: int, request: Request):
-    conn = request.app.state.conn
+def get_artifact(aid: int, conn = Depends(get_conn)):
     art = R.get_artifact(conn, aid)
     if art is None or not os.path.exists(art.store_path):
         raise HTTPException(404, "artifact not found")

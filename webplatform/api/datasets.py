@@ -1,11 +1,12 @@
 """Dataset registry endpoints + the adapter (stage) catalog."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from webplatform import registry as R
 from webplatform.adapters import list_adapters
+from webplatform.api import get_conn
 
 router = APIRouter(prefix="/api")
 
@@ -20,14 +21,12 @@ class DatasetIn(BaseModel):
 
 
 @router.get("/datasets")
-def get_datasets(request: Request):
-    conn = request.app.state.conn
+def get_datasets(conn = Depends(get_conn)):
     return [d.__dict__ for d in R.list_datasets(conn)]
 
 
 @router.post("/datasets")
-def create_dataset(body: DatasetIn, request: Request):
-    conn = request.app.state.conn
+def create_dataset(body: DatasetIn, conn = Depends(get_conn)):
     did = R.add_dataset(conn, name=body.name, kind=body.kind, root_path=body.root_path,
                         readonly=body.readonly, manifest_path=body.manifest_path,
                         meta=body.meta)

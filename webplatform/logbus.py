@@ -39,7 +39,3 @@ class LogBus:
     def history(self, exp_id: int) -> list[str]:
         with self._lock:
             return list(self._history[exp_id])
-
-
-# Process-wide singleton used by the runner and the WebSocket router.
-BUS = LogBus()

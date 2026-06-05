@@ -17,10 +17,21 @@ async def stream_logs(websocket: WebSocket, eid: int):
     try:
         while True:
             try:
-                line = q.get_nowait()
-                await websocket.send_text(line)
+                while True:
+                    line = q.get_nowait()
+                    await websocket.send_text(line)
             except queue.Empty:
-                await asyncio.sleep(0.1)
+                pass
+            # Briefly wait for a client message; this is how we detect a close
+            # on an otherwise idle stream. Timeout just means "no news, keep going".
+            try:
+                message = await asyncio.wait_for(websocket.receive(), timeout=0.2)
+            except asyncio.TimeoutError:
+                continue
+            # A raw receive() surfaces the close as a disconnect message (it does
+            # not raise), so detect it explicitly and stop streaming.
+            if message["type"] == "websocket.disconnect":
+                break
     except WebSocketDisconnect:
         pass
     finally:

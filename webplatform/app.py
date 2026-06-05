@@ -26,6 +26,7 @@ def create_app(*, db_path: str | None = None, store_root: str | None = None,
     conn = db_mod.connect(db_path)
     db_mod.init_db(conn)
     seed_pipelines(conn)
+    conn.close()
 
     bus = LogBus()
     worker = Worker(lambda: db_mod.connect(db_path), bus=bus, store_root=store_root,
@@ -33,7 +34,7 @@ def create_app(*, db_path: str | None = None, store_root: str | None = None,
     worker.start()
 
     app = FastAPI(title="Small Target Detection — Research Platform")
-    app.state.conn = conn
+    app.state.db_path = db_path
     app.state.bus = bus
     app.state.worker = worker
     app.state.store_root = store_root

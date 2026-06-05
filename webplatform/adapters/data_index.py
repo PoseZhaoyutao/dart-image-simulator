@@ -22,7 +22,7 @@ def _run_internal(params, dataset, cwd) -> None:
     out_dir = os.path.join(cwd, "data_index")
     os.makedirs(out_dir, exist_ok=True)
     index = {"root": root, "n_listed": len(found), "samples": found[:sample]}
-    with open(os.path.join(out_dir, "index.json"), "w") as fh:
+    with open(os.path.join(out_dir, "index.json"), "w", encoding="utf-8") as fh:
         json.dump(index, fh, indent=2)
     print(f"data_index: listed {len(found)} files under {root}")
 

@@ -34,7 +34,7 @@ def _config_writer(params, cwd) -> str:
     for k, v in sim.items():
         lines.append(f"  {k}: {v}")
     path = os.path.join(cwd, "webplatform_sim_config.yaml")
-    with open(path, "w") as fh:
+    with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     return path
 

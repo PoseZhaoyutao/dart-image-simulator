@@ -1,0 +1,8 @@
+# webplatform runtime
+webplatform/store/
+webplatform/platform.db
+webplatform/__pycache__/
+.superpowers/
+__pycache__/
+*.pyc
+.pytest_cache/

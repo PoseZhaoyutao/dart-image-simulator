@@ -1,9 +1,11 @@
+"""Adapter registry. Real science adapters are added in their own modules."""
 from __future__ import annotations
 
 from webplatform.adapters.base import Adapter
-from webplatform.adapters import fake_echo
+from webplatform.adapters import fake_echo, data_index, simulation, e2e_core, \
+    tracking, nav_od, evaluation
 
-_MODULES = [fake_echo]
+_MODULES = [fake_echo, data_index, simulation, e2e_core, tracking, nav_od, evaluation]
 ADAPTERS: dict[str, Adapter] = {m.ADAPTER.key: m.ADAPTER for m in _MODULES}
 
 

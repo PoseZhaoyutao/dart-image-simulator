@@ -4,13 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Small Target Detection — Research Platform</title>
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/css/style.css" />
+  <script src="/vendor/plotly.min.js" defer></script>
+  <script src="/vendor/panzoom.min.js" defer></script>
+  <script src="/vendor/marked.min.js" defer></script>
 </head>
 <body>
   <div id="app">
     <nav id="rail">
-      <div class="brand">STD Platform</div>
+      <div class="brand">🛰️ STD Platform</div>
       <div class="rail-group">WORKSPACE</div>
+      <a class="rail-item" data-view="dashboard">🏠 Dashboard</a>
       <a class="rail-item" data-view="datasets">📁 Datasets</a>
       <a class="rail-item" data-view="run">🧪 Run / Experiments</a>
       <a class="rail-item" data-view="results">📊 Results</a>
@@ -18,6 +22,6 @@
     </nav>
     <main id="main"></main>
   </div>
-  <script src="/app.js"></script>
+  <script type="module" src="/js/main.js"></script>
 </body>
 </html>

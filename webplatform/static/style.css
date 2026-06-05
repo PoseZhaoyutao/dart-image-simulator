@@ -1,0 +1,35 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #0f1115; color: #d7dbe0; }
+#app { display: flex; min-height: 100vh; }
+#rail { width: 210px; background: #161a22; padding: 12px; border-right: 1px solid #232a36; }
+.brand { font-weight: 700; margin-bottom: 16px; color: #fff; }
+.rail-group { font-size: 10px; letter-spacing: 1px; opacity: .5; margin: 12px 0 4px; }
+.rail-item { display: block; padding: 7px 8px; border-radius: 6px; cursor: pointer;
+  color: #cdd3da; text-decoration: none; font-size: 14px; }
+.rail-item:hover, .rail-item.active { background: #222a38; color: #fff; }
+#main { flex: 1; padding: 20px; overflow: auto; }
+h1 { font-size: 18px; margin: 0 0 14px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #232a36; }
+th { cursor: pointer; color: #9aa4b2; }
+button { background: #2563eb; color: #fff; border: 0; padding: 8px 14px; border-radius: 6px;
+  cursor: pointer; font-size: 13px; }
+button.secondary { background: #2a3344; }
+input, select { background: #11151c; color: #e6e9ee; border: 1px solid #2a3344;
+  padding: 6px 8px; border-radius: 6px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.chips { display: flex; gap: 4px; margin: 10px 0; }
+.chip { flex: 1; text-align: center; padding: 6px; border-radius: 5px; font-size: 11px;
+  background: #2a3344; }
+.chip.done { background: #1b5e20; } .chip.running { background: #2e5cb8; }
+.chip.failed { background: #7f1d1d; } .chip.pending { opacity: .5; }
+#console { background: #0a0d12; color: #3fb950; font-family: ui-monospace, monospace;
+  font-size: 12px; padding: 10px; border-radius: 6px; height: 220px; overflow: auto;
+  white-space: pre-wrap; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px; }
+.card { background: #161a22; border: 1px solid #232a36; border-radius: 8px; padding: 8px; }
+.card img { width: 100%; border-radius: 4px; }
+.card .cap { font-size: 11px; opacity: .7; margin-top: 4px; word-break: break-all; }
+.compare { display: flex; gap: 12px; }
+.compare .pane { flex: 1; }

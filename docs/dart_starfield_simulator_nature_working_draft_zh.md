@@ -166,6 +166,21 @@ constrained PSF 中位质心误差（px；完整网格见 `output/exp0_centroid_
 
 图：`output/exp9_tracking_analysis/fig_track_error_vs_time.png`（逐帧误差时序），`fig_track_error_vs_snr.png`（误差—SNR）。需要说明：本序列为 clean（仅读出噪声、主目标高 SNR）配置，故中位与实验 3 的理想角一致；本实验的新增价值在于 p95 与丢失事件揭示的方法稳健性差异。连续帧的真实噪声/低 SNR 跟踪退化由实验 0 的退化曲线界定。
 
+### 实验 5：姿态投影——roll=0 兜底误差量化（已完成）与板载-CK 星敏误差（进行中）
+
+我们用 DART 官方 SPICE 与 DRACO raw header，把“roll=0 只是原型兜底”从定性说法变为定量结果（脚本 `scripts/exp5_spice_attitude_compare.py`，环境 `dart-adsunet`，已装 `spiceypy 8.1.0`）。每帧 raw header 同时含 `ACQTM_ET`（J2000 历元时）与 `SOCQUAT`（板载星敏 cam→J2000 姿态四元数，含完整 roll）；我们由 SOCQUAT 解出绕视轴的实际 roll，并把**相同的在视场 Tycho-2 星点**分别按 roll=0 与 roll=φ 投影（复用 `project_icrs_to_detector`，不改科学模块），度量像素残差。
+
+终端 269 段 867 帧结果：
+1. 板载 roll（兜底所丢弃的量）中位 |roll| = **16.9°**（p95 16.96°，max 16.98°；17 分钟内在 16.75–16.98° 间缓慢振荡）——即 roll=0 完全忽略了一个约 **17°** 的真实滚转。
+2. SOCQUAT 的 −Z 视轴与 header `BORERA/BOREDEC` 的夹角中位 **0.297°**，与文档记录的 0.3° 偏置一致——作为几何正确性的交叉校验。
+3. 忽略该 roll 导致在视场 Tycho-2 星点错位：每帧中位约 **49.6 px**、每帧最大中位约 49.7 px、整体最大 **104 px**。
+
+结论：在真实 DART 终端几何下，roll=0 兜底会把背景星错位约 **50 px（最大 ~104 px）**，足以破坏星图识别与星点级几何评价；因此**接入真实姿态（板载 SOCQUAT 或地面重建 CK）是星表投影保真的必要条件，而非可选项**。这把方法节“roll=0 仅为原型兜底”的边界变成可量化、可复现的结论，并直接给出框架“可用真实任务姿态驱动仿真”的证据。
+
+进行中：板载 SOCQUAT 与地面重建 CK 的逐帧姿态差（星敏角秒级误差）需覆盖该时段的重建 CK；官方撞击日 spc CK（`dart_2022_269_2022_269_spc_v04.bc`）仅覆盖最后 48 s（23:13:36–23:14:24），而本 raw 子集止于 23:09:59，二者无重叠。覆盖全程的重建 CK（`dart_2022_246_2022_269_rec_v02.bc`，516 MB）下载完成后即可给出板载-CK 星敏误差（角秒）。
+
+图：`output/exp5_spice_attitude_compare/fig_roll_and_shift.png`（左：roll 时序；右：星点错位分布）。
+
 ### 验证（测试）
 
 - 命令：`python -m pytest tests/test_tycho2_catalog.py tests/test_dart_raw_simulator.py tests/test_raw_centroid_algorithms.py -q --basetemp output/tmp_pytest_tycho2_integrated`
@@ -179,7 +194,7 @@ constrained PSF 中位质心误差（px；完整网格见 `output/exp0_centroid_
 |---|---|---|---|---|---|---|
 | 0 | E3 鲁棒性扩展 | 把 0.0015 px 从“上界”推广为“随条件退化的曲线”，直接回应自洽性质疑 | 仿真扫描 SNR×{仅读出/真实噪声, 完美/偏移候选, 高斯/Moffat} | 质心误差 vs SNR 曲线（中位/p95），四条件对比 | `output/exp0_centroid_snr_psf_sweep/`（`sweep_results.csv`、`fig_error_vs_snr`、`fig_constrained_conditions`） | **已完成（实验 0）** |
 | 4 | 仿真到真实跨域质心 | 证明“仿真训练可用于真实数据” | 仿真 manifest 训练 ADSUNet；真实 DART raw/cal patch 测试 | 候选误差、网络峰值误差、局部加权质心误差、传统 constrained PSF 误差、少样本真实微调前后增益 | 跨域误差表 + 误差 CDF + 微调收益曲线 | 待做（关键证据） |
-| 5 | SPICE-CK 姿态投影 | 用 CK 姿态替换 header boresight + roll=0 兜底 | DART 官方 CK（PDS/NAIF）+ FK/IK/SCLK/SPK/LSK；`spiceypy 8.1.0` 已就绪 | Tycho-2 星点位置残差(px)、星图识别匹配率（兜底 vs CK） | 兜底/CK 对比图与残差表 | 近期可做（库已装，待下载/整理 CK 树并加载 meta-kernel） |
+| 5 | SPICE 姿态投影 | 量化 roll=0 兜底误差，并用真实姿态替换 | raw header `SOCQUAT`/`ACQTM_ET` + DART 官方 CK（PDS/NAIF）；`spiceypy 8.1.0` | roll 角、星点像素残差（roll=0 vs 板载/CK）、板载-CK 星敏误差(arcsec) | `output/exp5_spice_attitude_compare/`（roll≈17°、星点错位~50px/最大104px）；板载-CK 待 516MB 重建 CK | **roll 兜底误差已完成（实验 5）；板载-CK 进行中** |
 | 6 | 暗星背景保真 | 复现官方图像密集弱星背景 | 接入 Gaia 或构建真实图像标定的暗星/噪声统计模型 | Tycho2-only / Gaia·暗星扩展 / 真实 raw·cal 的星点数与 SNR 分布（KS 距离） | 星点数与 SNR 直方图对比 | 待做 |
 | 7 | 星图识别 | 验证识别链路 | 星表 RA/Dec 与图像坐标 manifest | 识别率、误匹配率、星点定位误差 | 识别误差表 | 待做 |
 | 8 | 目标识别（DID vs DID+DIM） | 单/双目标识别与分离 | DID-only 与 DID+DIM 两类场景 | 检测率、双目标分辨率、各目标质心误差 | 双目标分离评价表 | 待做（论文先解决 DID-only，DID+DIM 为后续问题） |
@@ -192,7 +207,7 @@ constrained PSF 中位质心误差（px；完整网格见 `output/exp0_centroid_
 
 与 GalSim 和 ScopeSim 等通用仿真工具相比，本文框架的定位更窄但更贴近任务链路：有姿态和轨道时按任务几何仿真，没有完整几何时也可用像素位置、星等和相机参数直接生成可训练样本；输出天然包含浮点真值和 manifest，可被检测、识别、跟踪和质心模块直接消费。需要诚实指出，这一“更适合小天体任务”的定位目前以方法定位与接口差异论证为主，**尚缺一张公平的量化对比表**（实验矩阵第 C 项），因此本文将其作为定位主张而非性能结论。
 
-当前证据也清晰地划出三条边界。第一，**星表深度**：Tycho-2 完整性约到 V≈11–11.5，在 DRACO 短曝光下进入视场的星点 SNR 仅 0.34–0.52，因此不能单独复现官方图像中大量弱星点；密集弱星背景需 Gaia 或经真实图像标定的暗星/噪声统计模型。第二，**姿态保真**：当前本地原型仍用 header boresight + roll=0 的简化姿态近似；这是工程实现边界，而非 DART 任务数据缺少姿态的科学边界——官方 CK 已存在，`spiceypy` 已就绪，CK 投影列为近期实验。第三，**评价的解释边界**：实验 3 的 0.0015 px 是 PSF 匹配、弱噪声条件下的方法学可测性证据与精度上界，真实图像上的算法精度须由仿真到真实实验与鲁棒性扫描给出。
+当前证据也清晰地划出三条边界。第一，**星表深度**：Tycho-2 完整性约到 V≈11–11.5，在 DRACO 短曝光下进入视场的星点 SNR 仅 0.34–0.52，因此不能单独复现官方图像中大量弱星点；密集弱星背景需 Gaia 或经真实图像标定的暗星/噪声统计模型。第二，**姿态保真**：实验 5 已把这条边界定量化——roll=0 兜底忽略了板载 SOCQUAT 中约 17° 的真实滚转，导致在视场 Tycho-2 星点错位中位约 50 px（最大 104 px）；该 0.297° 视轴偏置又与文档记录的 0.3° 一致，佐证几何正确。因此这是工程实现边界而非 DART 任务数据缺姿态的科学边界：板载 SOCQUAT 已在每帧 header 中、官方 CK 已存在、`spiceypy` 已就绪，接入真实姿态是星表投影保真的必要前置而非可选项。第三，**评价的解释边界**：实验 3 的 0.0015 px 是 PSF 匹配、弱噪声条件下的方法学可测性证据与精度上界，真实图像上的算法精度须由仿真到真实实验与鲁棒性扫描给出。
 
 综合上述，现阶段最稳健的主张是：**该框架已经证明了任务级仿真、浮点真值与真实星表注入的可行性，并在真实星表背景的 DID-only 质心任务上给出“亚像素评价可行且无量化偏差”的方法学证据；其作为通用小天体任务星图仿真工具、以及在跨域训练、星图识别与跟踪上的完整价值，由实验矩阵进一步验证。**
 
@@ -209,6 +224,7 @@ constrained PSF 中位质心误差（px；完整网格见 `output/exp0_centroid_
 | 浮点真值使亚像素质心可被无量化偏差地公平评价（核心主张） | 真实星表背景测试集 constrained PSF median 0.0015 px / RMSE 0.0030 px；真值仅用于评分 | supported（方法学；精度上界） |
 | 质心精度随 SNR 按 ~1/SNR 退化，对候选偏移与 PSF 失配稳健 | 实验 0：`output/exp0_centroid_snr_psf_sweep/`（300 试验×11 SNR×4 条件；真实噪声下 SNR≳12–15 即中位<0.1 px） | supported |
 | 约束迭代 PSF 在终端序列上维持稳定亚像素轨迹；浮点真值+p95/丢失指标可暴露隐藏失效 | 实验 9：900 帧 constrained PSF 中位 0.0018 px、p95 0.0096 px、零丢失；single PSF 有 57 次丢失 | supported（clean 配置） |
+| roll=0 兜底在真实 DART 几何下会显著错位星点；接入真实姿态是星表投影保真的必要条件 | 实验 5：867 帧板载 roll≈16.9°，忽略后 Tycho-2 星点错位中位 49.6 px、最大 104 px；视轴偏置 0.297° 与文档 0.3° 一致 | supported |
 | 工具可生成 DRACO/Dimorphos 的 SNR–曝光–星等边界 | `output/draco_snr_mag_exptime_heatmap/` | supported |
 | 工具已接入 Tycho2 并输出真实星点浮点真值 | `adsunet/tycho2_catalog.py`，`simulated_star_manifest.csv` | supported |
 | Tycho2-only 不足以复现大量暗弱背景星 | 300 帧 216 个星点，SNR 0.34–0.52，低于 SNR=3 阈 | supported / bounded |

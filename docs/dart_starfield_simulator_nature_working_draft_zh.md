@@ -205,6 +205,25 @@ constrained PSF 中位质心误差（px；完整网格见 `output/exp0_centroid_
 
 图：`output/exp8_two_target_resolvability/fig_two_target.png`（左：间距分布与 FWHM；右：间距–DIM SNR，按可分辨着色）。
 
+### 实验 4：仿真到真实的跨域质心迁移（已完成；关键证据）
+
+我们在仿真候选裁剪集上从零训练 ADSUNet（`output/dart_sim_did_only_3000_clean_candidate_patches`，2100 train/450 val，shift-augment 16 px，40 epoch，RTX 5090，环境 `dart-adsunet`），再用**同一模型**评价两类测试集：仿真 test（同域）与真实 DART raw patch test（跨域，`output/adsunet_raw_patch_full/test_manifest.csv`，590 帧）。指标为 `network_weighted` 质心中位误差。
+
+| 配置 | 中位误差(px) |
+|---|---|
+| 仿真训练 → 仿真测试（同域） | **0.080** |
+| 仿真训练 → 真实测试（跨域） | **12.09** |
+| 真实训练 → 真实测试（参照，既有 sigma1_shift16_e40） | 7.83 |
+| 真实测试候选框先验（下限） | 11.64 |
+| 真实测试传统二次峰值 | 11.16 |
+
+关键结论（“仿真训练能提升真实数据”的**关键证据**，结论为审慎否定 + 方法学正面）：
+1. 仿真训练的 ADSUNet 在**同域**近乎完美（中位 0.080 px），但**跨域到真实 DART 后不能纠正**（中位 12.09 px ≈ 真实候选先验 11.64 px，甚至略高），即**朴素仿真训练对真实数据无增益**，同域→跨域退化约 **150×**。
+2. 作为对照，**真实数据训练**的网络确实优于候选先验（7.83 px < 11.64 px），说明该任务在真实数据上**可学习**——失败根源是 sim→real **域差**，而非任务不可学。
+3. 因此“仿真训练能提升真实数据质心”在**朴素跨域**下**不成立**；诚实且可量化的证据是这约 **150× 的域差**。框架的方法学价值正在于：用浮点真值把域差**严格度量**出来，从而把下一步明确为**域自适应 / 少样本真实微调**，而非停留在“仿真好看即可用”的假设。
+
+图：`output/exp4_crossdomain_comparison/fig_crossdomain.png`（四配置质心误差对比，对数轴）。
+
 ### 验证（测试）
 
 - 命令：`python -m pytest tests/test_tycho2_catalog.py tests/test_dart_raw_simulator.py tests/test_raw_centroid_algorithms.py -q --basetemp output/tmp_pytest_tycho2_integrated`
@@ -217,7 +236,7 @@ constrained PSF 中位质心误差（px；完整网格见 `output/exp0_centroid_
 | # | 实验 | 目标 | 输入/数据 | 指标 | 期望产物 | 现状 |
 |---|---|---|---|---|---|---|
 | 0 | E3 鲁棒性扩展 | 把 0.0015 px 从“上界”推广为“随条件退化的曲线”，直接回应自洽性质疑 | 仿真扫描 SNR×{仅读出/真实噪声, 完美/偏移候选, 高斯/Moffat} | 质心误差 vs SNR 曲线（中位/p95），四条件对比 | `output/exp0_centroid_snr_psf_sweep/`（`sweep_results.csv`、`fig_error_vs_snr`、`fig_constrained_conditions`） | **已完成（实验 0）** |
-| 4 | 仿真到真实跨域质心 | 证明“仿真训练可用于真实数据” | 仿真 manifest 训练 ADSUNet；真实 DART raw/cal patch 测试 | 候选误差、网络峰值误差、局部加权质心误差、传统 constrained PSF 误差、少样本真实微调前后增益 | 跨域误差表 + 误差 CDF + 微调收益曲线 | 待做（关键证据） |
+| 4 | 仿真到真实跨域质心 | 测量 sim→real 域差，检验“仿真训练可用于真实数据” | 仿真训练 ADSUNet；仿真/真实 patch 测试 | network_weighted 中位（同域/跨域/真训参照/候选先验） | `output/exp4_crossdomain_comparison/`（同域 0.080 px、跨域 12.09 px、域差 ~150×；真训 7.83 px） | **已完成（实验 4）；少样本微调待后续** |
 | 5 | SPICE 姿态投影 | 量化 roll=0 兜底误差，并用真实姿态替换 | raw header `SOCQUAT`/`ACQTM_ET` + DART 官方重建 CK；`spiceypy 8.1.0` | roll 角、星点像素残差（roll=0 vs 板载）、板载-CK 一致性 | `output/exp5_spice_attitude_compare/`（roll≈17°、星点错位~50px/最大104px；板载-CK 仅差固定帧变换 std<0.001°） | **已完成（实验 5）** |
 | 6 | 弱星背景保真 | 复现官方图像密集弱星背景 | 多帧叠加/更长有效曝光 + Gaia 或真实图像标定的暗星/噪声统计 | 叠加帧数—可探测星等关系、星点数与 SNR 分布（vs 真实 raw·cal 的 KS 距离） | 实验 7 已定位为曝光受限；待补叠加/Gaia 对比 | 部分（实验 7 给出边界，叠加/Gaia 待做） |
 | 7 | 星图识别 | 验证识别链路与可行性边界 | Tycho-2 星表 manifest + 合成密度场 | 可探测星等极限、识别率、误匹配率 | `output/exp7_starid_feasibility/`（极限 V≈8.58；匹配 80 星/帧 100% 识别、0 误匹配） | **已完成（实验 7）** |
@@ -256,7 +275,8 @@ constrained PSF 中位质心误差（px；完整网格见 `output/exp0_centroid_
 | 弱星背景是曝光受限问题（5 ms 单帧 SNR=5 极限 V≈8.58），Gaia 亦不能单帧探测 | 实验 7：`output/exp7_starid_feasibility/` | supported |
 | 星图识别匹配接口正确，瓶颈在可探测性而非匹配算法 | 实验 7：80 星/帧、20% 虚警下 100% 识别、0 误匹配 | supported |
 | 实验 3 的 0.0015 px 即真实图像算法精度 | 实验 0 已证其为仅读出噪声/高 SNR/完美候选的理想角下限；真实噪声下抬高约一个量级 | **not claimed（真实图像精度仍需实验 4）** |
-| 仿真训练能提升真实数据质心 | 尚未完成仿真到真实训练/测试 | needs evidence（实验 4） |
+| 朴素仿真训练能直接提升真实数据质心 | 实验 4：sim→real 域差 ~150×（同域 0.080 px → 跨域 12.09 px ≈ 候选先验），无增益 | refuted（朴素跨域）；需域自适应/微调 |
+| 真实数据上质心任务可学习（任务非不可学，问题在域差） | 实验 4：真训网络 7.83 px < 候选先验 11.64 px | supported |
 | 双目标（DID+DIM）识别在终端几何下大部分时段可行，困难仅在近合并区间 | 实验 8：3000 帧 94% 可分辨，6% 间距<FWHM 近合并 | supported（边界；完整双质心待后续） |
 | 相比 GalSim/ScopeSim 更适合小天体任务链路 | 方法定位与接口差异已阐述；需公平对比表与引用 | needs evidence（实验 C，定位主张） |
 

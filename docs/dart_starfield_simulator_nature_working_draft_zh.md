@@ -192,6 +192,19 @@ constrained PSF 中位质心误差（px；完整网格见 `output/exp0_centroid_
 
 图：`output/exp7_starid_feasibility/fig_starid.png`（左：星点 SNR 分布与探测阈；右：匹配识别率/误匹配率随密度）。
 
+### 实验 8：DID+DIM 双目标可分辨性刻画（已完成；二号问题的边界）
+
+双目标（主星 DID + 卫星 DIM）识别是用户明确推迟的“第二个问题”。本实验不构建完整双目标解算器，而是从既有 DID+DIM 仿真 manifest（3000 帧）刻画双目标识别在 DART 终端几何下“何时可行”，为该问题划定边界（脚本 `scripts/exp8_two_target_resolvability.py`）。每帧配对 DID/DIM 真值，报告像素间距、次目标 DIM 的 SNR、以及可分辨标志（间距 > 1 PSF FWHM 且 DIM SNR > 3）。
+
+结果（3000 帧，PSF FWHM = 2.71 px）：
+- DID–DIM 间距中位 **5.05 px**（p05 2.60、p95 38.5、min 1.04、max 146.7 px）。
+- 次目标 DIM 始终可探测：SNR 中位 30.9、最小 11.4（>3 比例 **100%**）。
+- 间距 > 1 FWHM（光学可分离）比例 **94.0%**；综合可分辨比例 **94.0%**。
+
+结论：在终端逼近的大部分时段（94%），DID 与 DIM 在几何上可分离且 DIM 可探测，故双目标识别原理上可行；困难集中在间距 < FWHM（约 6%）的近合并区间。这把“第二个问题”从模糊设想变为可量化边界：双目标解算器只需在约 6% 的近合并帧处理混叠，其余为常规两点分离。完整双目标解算与亚像素双质心列为后续工作。
+
+图：`output/exp8_two_target_resolvability/fig_two_target.png`（左：间距分布与 FWHM；右：间距–DIM SNR，按可分辨着色）。
+
 ### 验证（测试）
 
 - 命令：`python -m pytest tests/test_tycho2_catalog.py tests/test_dart_raw_simulator.py tests/test_raw_centroid_algorithms.py -q --basetemp output/tmp_pytest_tycho2_integrated`
@@ -208,7 +221,7 @@ constrained PSF 中位质心误差（px；完整网格见 `output/exp0_centroid_
 | 5 | SPICE 姿态投影 | 量化 roll=0 兜底误差，并用真实姿态替换 | raw header `SOCQUAT`/`ACQTM_ET` + DART 官方重建 CK；`spiceypy 8.1.0` | roll 角、星点像素残差（roll=0 vs 板载）、板载-CK 一致性 | `output/exp5_spice_attitude_compare/`（roll≈17°、星点错位~50px/最大104px；板载-CK 仅差固定帧变换 std<0.001°） | **已完成（实验 5）** |
 | 6 | 弱星背景保真 | 复现官方图像密集弱星背景 | 多帧叠加/更长有效曝光 + Gaia 或真实图像标定的暗星/噪声统计 | 叠加帧数—可探测星等关系、星点数与 SNR 分布（vs 真实 raw·cal 的 KS 距离） | 实验 7 已定位为曝光受限；待补叠加/Gaia 对比 | 部分（实验 7 给出边界，叠加/Gaia 待做） |
 | 7 | 星图识别 | 验证识别链路与可行性边界 | Tycho-2 星表 manifest + 合成密度场 | 可探测星等极限、识别率、误匹配率 | `output/exp7_starid_feasibility/`（极限 V≈8.58；匹配 80 星/帧 100% 识别、0 误匹配） | **已完成（实验 7）** |
-| 8 | 目标识别（DID vs DID+DIM） | 单/双目标识别与分离 | DID-only 与 DID+DIM 两类场景 | 检测率、双目标分辨率、各目标质心误差 | 双目标分离评价表 | 待做（论文先解决 DID-only，DID+DIM 为后续问题） |
+| 8 | 目标识别（DID vs DID+DIM） | 单/双目标识别与分离边界 | DID+DIM 3000 帧 manifest | 间距、DIM SNR、可分辨比例 | `output/exp8_two_target_resolvability/`（94% 帧可分辨；困难在 <FWHM 的 6% 近合并） | **可分辨性边界已完成（实验 8）；完整双质心解算待后续** |
 | 9 | 连续帧跟踪 | 轨迹连续性与误差传播 | DID-only 900 帧终端序列逐帧质心结果 | 中位/p95、保持<1px 比例、丢失事件、对原始候选改进 | `output/exp9_tracking_analysis/`（constrained PSF 中位 0.0018 px、零丢失、1353× 改进） | **已完成（实验 9，clean 配置）** |
 | C | GalSim/ScopeSim 公平对比 | 支撑“更适合小天体任务链路”的定位 | 三者在同一任务设定下的配置与输出 | 配置步数、可得真值类型、链路覆盖（检测/识别/跟踪/质心）、可复现性 | 公平对比表 + 引用 | 待做 |
 
@@ -244,8 +257,7 @@ constrained PSF 中位质心误差（px；完整网格见 `output/exp0_centroid_
 | 星图识别匹配接口正确，瓶颈在可探测性而非匹配算法 | 实验 7：80 星/帧、20% 虚警下 100% 识别、0 误匹配 | supported |
 | 实验 3 的 0.0015 px 即真实图像算法精度 | 实验 0 已证其为仅读出噪声/高 SNR/完美候选的理想角下限；真实噪声下抬高约一个量级 | **not claimed（真实图像精度仍需实验 4）** |
 | 仿真训练能提升真实数据质心 | 尚未完成仿真到真实训练/测试 | needs evidence（实验 4） |
-| SPICE-CK 姿态投影优于 roll=0 兜底 | 库已就绪，CK 树待整理 | needs evidence（实验 5） |
-| 可验证星图识别、双目标识别和跟踪 | manifest 已具备接口，实验未完成 | needs evidence（实验 7/8/9） |
+| 双目标（DID+DIM）识别在终端几何下大部分时段可行，困难仅在近合并区间 | 实验 8：3000 帧 94% 可分辨，6% 间距<FWHM 近合并 | supported（边界；完整双质心待后续） |
 | 相比 GalSim/ScopeSim 更适合小天体任务链路 | 方法定位与接口差异已阐述；需公平对比表与引用 | needs evidence（实验 C，定位主张） |
 
 ## Assumptions or missing inputs（写作待补项）

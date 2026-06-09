@@ -114,11 +114,45 @@ python -m pytest tests/test_tycho2_catalog.py tests/test_dart_raw_simulator.py t
 - 官方图中大量微弱星点不应只用 Tycho2 解释；Tycho2 完整性约到 V~11-11.5，若要复现更暗背景星，应接入 Gaia 或加入经真实图像标定的暗星/噪声统计模型。
 - 姿态建模不应写成“DART 缺少姿态文件”；官方 SPICE CK 已存在，当前限制只是本地原型尚未加载 CK。论文中应把 SPICE 姿态接入列为下一轮实验，而不是任务数据不可用。
 
-## 下一步实验矩阵
+## 本轮已完成实验（2026-06-09，续作）
 
-1. 使用 Tycho2 背景重跑 DID-only 质心实验，验证真实星点干扰下的 constrained iterative PSF。
-2. 下载/整理 DART 官方 CK 并接入 SPICE 姿态解算，比较 header boresight + roll 兜底投影与 CK 投影下的 Tycho2 星点位置和星图识别误差。
-3. 接入 Gaia 或构建暗星统计扩展，比较 Tycho2-only、Gaia/暗星扩展、真实 raw/cal 的星点数量与 SNR 分布。
-4. 训练仿真数据 ADSUNet，测试真实 DART raw/cal，报告跨域迁移误差。
-5. 做星图识别：仿真星点 RA/Dec 到图像坐标匹配，评价识别率、误匹配率、定位误差。
-6. 做目标识别/跟踪：DID-only、DID+DIM 两种任务分开评价。
+环境统一 `E:\Anaconda3\Scripts\conda.exe run -n dart-adsunet python ...`。所有脚本复用既有渲染器与质心算法，不改科学模块。
+
+### 实验 0 — 质心精度随 SNR/候选/PSF 失配退化
+- 命令：`python scripts/exp0_centroid_snr_psf_sweep.py --trials 300`
+- 产物：`output/exp0_centroid_snr_psf_sweep/`（`sweep_results.csv`、`fig_error_vs_snr.*`、`fig_constrained_conditions.*`、`summary.json`）
+- 结果：仅读出/高 SNR/完美候选下 constrained PSF 中位 0.0010 px（复现 0.0015 px 理想角）；真实 Poisson+读出噪声把高 SNR 下限抬到 ~0.0094 px；误差随 ~1/SNR 退化，SNR≳12–15 即中位<0.1 px；SNR=5 中位 0.40 px / p95 4.1 px；Moffat 失配仅 ~1.2–1.7× 惩罚。
+
+### 实验 9 — 终端序列跟踪稳定性
+- 命令：`python scripts/exp9_tracking_analysis.py`（复用 `dart_sim_did_only_3000_clean_centroid_benchmark/raw_mask_centroid_per_frame.csv`）
+- 产物：`output/exp9_tracking_analysis/`
+- 结果（900 帧）：constrained PSF 中位 0.0018 px、p95 0.0096 px、97.1% 帧<1px、零丢失、相对原始候选 1353× 改进；single_gaussian_psf 中位 0.0027 px 但 57 次丢失（p95 14.7 px）——p95/丢失指标暴露隐藏失效。
+
+### 实验 5 — SPICE 姿态：roll=0 兜底误差 + 板载-CK 一致性
+- 下载 CK：`output/spice_kernels/ck/dart_2022_269_2022_269_spc_v04.bc`（撞击日 48s，11KB）、`dart_2022_246_2022_269_rec_v02.bc`（全程重建，~516MB）。
+- 命令：`python scripts/exp5_spice_attitude_compare.py --max-frames 900 --ck output/spice_kernels/ck/dart_2022_246_2022_269_rec_v02.bc`
+- 产物：`output/exp5_spice_attitude_compare/`
+- 结果（867 帧）：板载 SOCQUAT 含约 16.9° 滚转（roll=0 丢弃之），忽略后 Tycho-2 星点错位中位 49.6 px/最大 104 px；SOCQUAT −Z 与 header 视轴偏置 0.297°（≈文档 0.3°）；板载-CK 仅差固定帧变换（roll 134.71°+视轴 0.297°，std<0.001°），即二者互相一致（终端 `DART_DRACO_TERMINAL` 切换帧约定）。
+- 关键 header 字段：`ACQTM_ET`（J2000 ET）、`SOCQUATA/X/Y/Z`（cam→J2000 四元数）。
+
+### 实验 7 — 星图识别可行性边界 + 匹配验证
+- 命令：`python scripts/exp7_starid_feasibility.py`
+- 产物：`output/exp7_starid_feasibility/`
+- 结果：Tycho-2 在视场星点中位 SNR 0.52、SNR≥3 为 0；5 ms 单帧 SNR=5 极限星等仅 V≈8.58 → 弱星背景**曝光受限**，Gaia 亦不能单帧探测。匹配管线在 80 星/帧、20% 虚警下 100% 识别、0 误匹配。
+
+### 实验 8 — DID+DIM 双目标可分辨性边界
+- 命令：`python scripts/exp8_two_target_resolvability.py`
+- 产物：`output/exp8_two_target_resolvability/`
+- 结果（3000 帧，FWHM 2.71 px）：间距中位 5.05 px，DIM SNR 中位 30.9（≥11，100% 可探测），94.0% 帧可分辨；困难在 <FWHM 的 ~6% 近合并。
+
+### 实验 4 — 仿真到真实跨域质心（关键证据）
+- 训练：`python -m adsunet.train --manifest output/dart_sim_did_only_3000_clean_candidate_patches/train_manifest.csv --val-manifest .../val_manifest.csv --output-dir output/exp4_adsunet_sim_trained --epochs 40 --batch-size 64 --base-channels 16 --shift-augment-px 16`（RTX 5090）
+- 评价：`python -m adsunet.evaluate_raw_centroid --manifest <sim|real test> --checkpoint output/exp4_adsunet_sim_trained/adsunet_lite_best.pt --output-dir <...>`；汇总：`python scripts/exp4_crossdomain_compare.py`
+- 产物：`output/exp4_eval_sim_on_sim/`、`output/exp4_eval_sim_on_real/`、`output/exp4_crossdomain_comparison/`
+- 结果（network_weighted 中位）：同域 0.080 px → 跨域真实 12.09 px（≈候选先验 11.64 px，无增益），域差约 **150×**；真实训练参照 7.83 px（<先验）→ 任务可学、瓶颈在域差。**朴素仿真训练不可直接用于真实数据**，需域自适应/少样本微调。
+
+## 仍剩余（投稿前）
+- 弱星保真（实验 6）：多帧叠加/更长有效曝光 + Gaia 或暗星统计；与真实 raw/cal 的星点数/SNR 分布 KS 对比。
+- 域自适应/少样本真实微调：缩小实验 4 的 150× 域差。
+- 完整双目标双质心解算（实验 8 的 ~6% 近合并）。
+- 与 GalSim/ScopeSim 的公平定量对比表（实验 C）+ 正式引用。

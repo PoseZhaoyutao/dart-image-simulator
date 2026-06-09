@@ -1,0 +1,53 @@
+# draco_pipeline_config.yaml
+# Configuration for draco_calibrate.py (DART DRACO raw -> calibrated).
+# Reference-file keys are resolved as  <role>_<mode>_<gain>  (lowercase),
+# falling back to <role>_<mode>, then <role>.  mode = rolling|global, gain = 1x/2x/10x/30x.
+
+pipeline:
+  input_dir: "E:/Datasets/DART/data_dracoraw/approach/2022/239"
+  output_dir: "D:/Project/SmallTargetDetect/calibrated_239"
+  log_level: "INFO"
+
+reference_files:
+  # single flat field used for all DRACO images
+  flat: "D:/Project/SmallTargetDetect/calib/draco_flat_20220912.fits"
+
+  # bias frames (ROLLING only; GLOBAL bias is done onboard via CQS)
+  bias_rolling_30x: "D:/Project/SmallTargetDetect/calib/draco_bias_rolling_30x_n20c_20220113.fits"
+  # bias_rolling_1x:  "D:/Project/SmallTargetDetect/calib/draco_bias_rolling_1x_n20c_20220113.fits"
+  # bias_rolling_2x:  "D:/Project/SmallTargetDetect/calib/draco_bias_rolling_2x_n20c_20220113.fits"
+  # bias_rolling_10x: "D:/Project/SmallTargetDetect/calib/draco_bias_rolling_10x_n20c_20220113.fits"
+
+  # dark frames (effectively zero for DRACO; kept for completeness)
+  dark_rolling_30x: "D:/Project/SmallTargetDetect/calib/draco_dark_rolling_30x_n20c_20210225.fits"
+
+  # DN->electron lookup tables (4-column, two detector halves)
+  lut_rolling_30x: "D:/Project/SmallTargetDetect/calib/draco_lookup_rolling_30x_20230210.csv"
+
+  # onboard calibration table (GLOBAL shutter, CALIB=ON only)
+  onboard_calib_table: "D:/Project/SmallTargetDetect/calib/draco_onboardcaltable_20220429.fits"
+
+  # static bad-pixel map (0 = good)
+  bad_pixels: "D:/Project/SmallTargetDetect/calib/draco_bad_pixels_20220429.fits"
+
+constants:
+  rdidymos: 4.11e8          # electrons->radiance constant (header RDIDYMOS if present overrides)
+  saturation_dn: 4095.0     # DRACO 12-bit ADC ceiling / invalid constant
+
+steps:
+  onboard_table_reversal: true     # [1] GLOBAL + CALIB=ON only
+  bias_subtraction: true           # [2] ROLLING only
+  dark_subtraction: true           # [3] both modes (no-op in practice)
+  flat_field_correction: true      # [4]
+  dn_to_electrons: true            # [5] region-LUT interpolation
+  lut_region_axis: "sample"        #     'sample' (column halves) | 'line' (row halves)
+  lut_stage: "raw"                 #     'raw' = linearize raw DN first (correct);
+                                   #     'post_bias' = legacy order (clamps background to 0)
+  electrons_to_radiance: true      # [6]
+  bad_pixel_masking: true          # [7]
+  rolling_shutter_correction: false  # [8] approx; needs header smear (full fix needs SPICE)
+
+output:
+  write_mask_extension: true       # append mask as FITS HDU[1] EXTNAME=MASK
+  write_intermediate: false
+  overwrite_existing: true

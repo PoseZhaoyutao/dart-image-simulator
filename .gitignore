@@ -9,3 +9,20 @@ webplatform/__pycache__/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Heavy / regenerable experiment outputs and scratch (keep on disk, out of git)
+output/
+out/
+scripts/output/
+dart_e2e/outputs/
+renamed_test/
+renamed_test_cal/
+hyperframes_project_animation/
+dimorphos_out/
+.tmp/
+.idea/
+
+# Large binary deliverables (regenerable from source)
+*.docx
+*.pptx
+*.zip

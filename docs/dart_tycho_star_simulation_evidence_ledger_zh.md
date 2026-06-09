@@ -145,14 +145,17 @@ python -m pytest tests/test_tycho2_catalog.py tests/test_dart_raw_simulator.py t
 - 产物：`output/exp8_two_target_resolvability/`
 - 结果（3000 帧，FWHM 2.71 px）：间距中位 5.05 px，DIM SNR 中位 30.9（≥11，100% 可探测），94.0% 帧可分辨；困难在 <FWHM 的 ~6% 近合并。
 
-### 实验 4 — 仿真到真实跨域质心（关键证据）
-- 训练：`python -m adsunet.train --manifest output/dart_sim_did_only_3000_clean_candidate_patches/train_manifest.csv --val-manifest .../val_manifest.csv --output-dir output/exp4_adsunet_sim_trained --epochs 40 --batch-size 64 --base-channels 16 --shift-augment-px 16`（RTX 5090）
-- 评价：`python -m adsunet.evaluate_raw_centroid --manifest <sim|real test> --checkpoint output/exp4_adsunet_sim_trained/adsunet_lite_best.pt --output-dir <...>`；汇总：`python scripts/exp4_crossdomain_compare.py`
-- 产物：`output/exp4_eval_sim_on_sim/`、`output/exp4_eval_sim_on_real/`、`output/exp4_crossdomain_comparison/`
-- 结果（network_weighted 中位）：同域 0.080 px → 跨域真实 12.09 px（≈候选先验 11.64 px，无增益），域差约 **150×**；真实训练参照 7.83 px（<先验）→ 任务可学、瓶颈在域差。**朴素仿真训练不可直接用于真实数据**，需域自适应/少样本微调。
+### 实验 4 / 4b — 跨域质心 + sim+real 联合训练（关键证据，已更正）
+- **数据选择更正**：初版用 `adsunet_raw_patch_full`（较晚时段、候选误差 11.6 px 检测跟踪框、异表征）得到约 150× 域差，复核为**数据选择假象**（任务被 11.6 px 候选主导，连真训也只到 7.83 px）。
+- 重建匹配真实集：`python scripts/build_real_269_candidate_patches.py` → `output/real_269_candidate_patches`（终端 269、128 px 预裁剪、候选误差 2.41 px、真实 Didymos 校验在标签 0.00 px、含时序邻帧）。
+- 联合 manifest：`python scripts/exp4b_make_joint_manifest.py`（sim 2100 + real 5705）。
+- 训练：sim-only（既有 `output/exp4_adsunet_sim_trained`）、real-only（`output/exp4b_adsunet_real_trained`）、joint（`output/exp4b_adsunet_joint`），均 40 epoch/shift-aug 16/RTX 5090。
+- 评价：每模型 ×{sim test, real_269 test}，`evaluate_raw_centroid`；汇总 `python scripts/exp4b_joint_compare.py` → `output/exp4b_joint_comparison/`。
+- 结果（network_weighted 中位，px）：sim-only 0.080/1.962；real-only 4.198/0.516；**joint 0.051/0.489**；传统 constrained-PSF 19.19\*/0.400；候选先验 2.41。
+- 结论：sim→real 域差约 **25×**（非 150×）；**联合 sim+real 在两域同时最优**（仿真 0.051<0.080、真实 0.489<0.516），是“仿真数据有用”的正面证据；真实任务可学（real-only 0.52≪先验 2.41）。
 
 ## 仍剩余（投稿前）
 - 弱星保真（实验 6）：多帧叠加/更长有效曝光 + Gaia 或暗星统计；与真实 raw/cal 的星点数/SNR 分布 KS 对比。
-- 域自适应/少样本真实微调：缩小实验 4 的 150× 域差。
+- 少样本真实微调 / 进一步域对齐：把 sim-only→real 的 1.96 px 残余域差进一步压低。
 - 完整双目标双质心解算（实验 8 的 ~6% 近合并）。
 - 与 GalSim/ScopeSim 的公平定量对比表（实验 C）+ 正式引用。

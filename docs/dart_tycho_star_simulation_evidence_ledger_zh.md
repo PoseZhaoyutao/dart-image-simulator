@@ -154,8 +154,18 @@ python -m pytest tests/test_tycho2_catalog.py tests/test_dart_raw_simulator.py t
 - 结果（network_weighted 中位，px）：sim-only 0.080/1.962；real-only 4.198/0.516；**joint 0.051/0.489**；传统 constrained-PSF 19.19\*/0.400；候选先验 2.41。
 - 结论：sim→real 域差约 **25×**（非 150×）；**联合 sim+real 在两域同时最优**（仿真 0.051<0.080、真实 0.489<0.516），是“仿真数据有用”的正面证据；真实任务可学（real-only 0.52≪先验 2.41）。
 
+### 实验 C — GalSim/ScopeSim 对比（已完成）
+- 命令：`python scripts/expC_galsim_compare.py` → `output/expC_galsim_comparison/renderer_fidelity.json`。
+- 背景：核心 GalSim 无 Windows 二进制（需 FFTW/Eigen 源码编译；jax-galsim 依赖核心 GalSim），本机无法安装；ScopeSim 0.11.4 已装（simcmp 环境）。
+- 渲染保真：本文 erf 渲染器 vs GalSim 解析像素积分（`method='auto'`）逐像素最大差 1.1e-16（机器精度）；vs 光子打靶（`method='phot'`）逐像素 RMS 随 1/√N 收敛（1e4→3.4e-4，1e7→8.9e-6），质心一致 5e-4 px，通量守恒 1.0000。
+- 能力配置：任务链评价覆盖 4/4 vs 0/4；生成 DRACO 浮点真值候选集 单命令 vs 自写脚本（+仪器包）。论文 3.9 节 + 表 5。
+
+### 同一时刻仿真—真实对比图（已完成）
+- 命令：`python scripts/fig_sim_vs_real_3d.py` → `output/paper_figures/fig_sim_vs_real_3d.png`（论文图 10）。
+- 终端 269 段同一帧（stem dart_0401914836_30267_02）：仿真与真实点目标各给 2D 灰度图 + 3D 表面；均为紧致点目标叠加噪声底，真实背景纹理更强（对应残余域差）。
+
 ## 仍剩余（投稿前）
 - 弱星保真（实验 6）：多帧叠加/更长有效曝光 + Gaia 或暗星统计；与真实 raw/cal 的星点数/SNR 分布 KS 对比。
 - 少样本真实微调 / 进一步域对齐：把 sim-only→real 的 1.96 px 残余域差进一步压低。
 - 完整双目标双质心解算（实验 8 的 ~6% 近合并）。
-- 与 GalSim/ScopeSim 的公平定量对比表（实验 C）+ 正式引用。
+- 通用成像物理（剪切、像差、探测器效应）上与 GalSim/ScopeSim 的进一步对标（需 Linux 上安装核心 GalSim）。

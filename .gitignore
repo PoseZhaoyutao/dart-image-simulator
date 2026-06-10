@@ -26,3 +26,8 @@ dimorphos_out/
 *.docx
 *.pptx
 *.zip
+**/.codewhale/*
+!**/.codewhale/constitution.json
+.deepseek/
+presentation/*.mp4
+presentation/.hyperframes/

@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+<style>
+  :root{
+    --bg:#0A0E1A; --panel:#121A2E; --ink:#EAEFF7; --muted:#8B97AD;
+    --amber:#F0A93B; --slate:#7C97D6; --green:#7FC8A0; --line:#26314B;
+  }
+  *{ box-sizing:border-box; }
+  body{ margin:0; width:1920px; height:1080px; overflow:hidden; background:var(--bg);
+        font-family:"Inter","Helvetica Neue",sans-serif; color:var(--ink); }
+  .scene{ position:absolute; top:0; left:0; width:1920px; height:1080px; overflow:hidden; background:var(--bg); }
+  #s1{z-index:1} #s2{z-index:2;opacity:0} #s3{z-index:3;opacity:0} #s4{z-index:4;opacity:0}
+  #s5{z-index:5;opacity:0} #s6{z-index:6;opacity:0} #s7{z-index:7;opacity:0}
+
+  .pad{ position:absolute; inset:0; padding:110px 150px; display:flex; flex-direction:column; }
+  .stars{ position:absolute; inset:0; z-index:0; }
+  .star{ position:absolute; border-radius:50%; background:#cdd7ea; }
+  .glow{ position:absolute; border-radius:50%; filter:blur(70px); z-index:0; pointer-events:none; }
+  .glow.amber{ background:radial-gradient(circle, rgba(240,169,59,0.55), rgba(240,169,59,0)); }
+  .glow.slate{ background:radial-gradient(circle, rgba(124,151,214,0.45), rgba(124,151,214,0)); }
+  .ring{ position:absolute; border:1.5px solid rgba(124,151,214,0.18); border-radius:50%; z-index:0; }
+
+  .eyebrow{ font-family:"JetBrains Mono",monospace; font-size:22px; letter-spacing:5px;
+            text-transform:uppercase; color:var(--amber); }
+  .rule{ height:2px; background:var(--line); width:100%; transform-origin:left center; }
+  .ghost{ position:absolute; font-family:"Inter",sans-serif; font-weight:800;
+          color:#fff; opacity:0.04; font-size:520px; letter-spacing:-10px; z-index:0; white-space:nowrap; }
+
+  h1{ font-family:"Inter",sans-serif; font-weight:700; margin:0; line-height:0.98; letter-spacing:-2px; }
+  .h-xl{ font-size:140px; }
+  .h-lg{ font-size:96px; }
+  .h-md{ font-size:72px; }
+  .body{ font-size:34px; line-height:1.45; color:#C9D2E4; max-width:1100px; font-weight:300; }
+  .muted{ color:var(--muted); }
+  .amber{ color:var(--amber); }
+  .slate{ color:var(--slate); }
+  .green{ color:var(--green); }
+  .mono{ font-family:"JetBrains Mono",monospace; font-variant-numeric:tabular-nums; }
+
+  .stat{ font-family:"JetBrains Mono",monospace; font-weight:700; font-variant-numeric:tabular-nums;
+         letter-spacing:-2px; line-height:1.22; padding-top:0.06em; }
+  .stat-xl{ font-size:230px; }
+  .stat-lg{ font-size:150px; }
+  .stat-label{ font-size:26px; letter-spacing:1px; color:var(--muted); }
+
+  .chip{ display:inline-flex; align-items:center; gap:14px; padding:18px 26px; border:1.5px solid var(--line);
+         border-radius:14px; background:rgba(124,151,214,0.06); font-size:28px; color:#D5DEEF; }
+  .dot{ width:12px; height:12px; border-radius:50%; }
+
+  .figframe{ border:1.5px solid var(--line); border-radius:18px; overflow:hidden; background:#070A12;
+             box-shadow:0 30px 80px rgba(0,0,0,0.55); }
+  .figframe img{ display:block; width:100%; height:100%; object-fit:cover; }
+
+  /* bar chart */
+  .bars{ display:flex; align-items:flex-end; gap:70px; height:400px; position:relative; }
+  .bar-col{ width:150px; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; position:relative; }
+  .bar{ width:130px; border-radius:8px 8px 0 0; transform-origin:bottom center; }
+  .bar-val{ font-family:"JetBrains Mono",monospace; font-weight:700; font-size:34px; margin-bottom:14px; font-variant-numeric:tabular-nums; }
+  .bar-cat{ font-size:24px; color:var(--muted); margin-top:18px; text-align:center; line-height:1.2; }
+  .refline{ position:absolute; left:-20px; right:-20px; height:0; border-top:2px dashed rgba(127,200,160,0.7); }
+  .refline span{ position:absolute; right:0; top:-34px; font-size:22px; color:var(--green); font-family:"JetBrains Mono",monospace; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-width="1920" data-height="1080" data-start="0" data-duration="122">
+
+  <!-- ===================== SCENE 1 — TITLE ===================== -->
+  <div id="s1" class="scene">
+    <div data-layout-ignore class="stars" id="stars1"></div>
+    <div data-layout-ignore class="ghost" id="s1-ghost" style="right:-120px; bottom:-120px;">DRACO</div>
+    <div data-layout-ignore class="glow amber" id="s1-glow" style="width:780px;height:780px;left:-180px;top:-220px;"></div>
+    <div data-layout-ignore class="ring" id="s1-ring" style="width:1100px;height:1100px;right:-360px;bottom:-420px;"></div>
+    <div class="pad" style="justify-content:center;">
+      <div class="eyebrow" id="s1-eye">NASA&nbsp;&nbsp;DART · DRACO&nbsp;&nbsp;|&nbsp;&nbsp;SMALL-BODY NAVIGATION</div>
+      <h1 class="h-xl" id="s1-t1" style="margin-top:30px;">Sub-pixel,</h1>
+      <h1 class="h-xl amber" id="s1-t2">fairly measured.</h1>
+      <div class="body" id="s1-sub" style="margin-top:44px; max-width:1240px;">
+        A mission-geometry <span class="amber">star-field simulator</span> with float-precision
+        centroid truth — validated on NASA's DART/DRACO imagery.
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== SCENE 2 — PROBLEM ===================== -->
+  <div id="s2" class="scene">
+    <div data-layout-ignore class="stars" id="stars2"></div>
+    <div data-layout-ignore class="glow slate" id="s2-glow" style="width:720px;height:720px;right:-160px;top:-160px;"></div>
+    <div class="pad">
+      <div class="eyebrow" id="s2-eye">01 — THE PROBLEM</div>
+      <div class="rule" id="s2-rule" style="margin-top:26px;"></div>
+      <h1 class="h-md" id="s2-h" style="margin-top:54px; max-width:1280px;">
+        Real images can't fairly score sub-pixel accuracy.
+      </h1>
+      <div style="display:flex; align-items:flex-end; gap:120px; margin-top:90px;">
+        <div>
+          <div class="stat stat-xl amber" id="s2-stat">±0.5&nbsp;px</div>
+          <div class="stat-label" id="s2-statlbl" style="margin-top:18px;">integer-header quantization</div>
+        </div>
+        <div class="body" id="s2-body" style="max-width:760px; margin-bottom:30px;">
+          Headers give <span class="ink">integer or candidate</span> positions. That ±0.5&nbsp;px error is
+          the same size as the algorithm's — so it <span class="amber">drowns the real difference</span>
+          between methods.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== SCENE 3 — THE IDEA ===================== -->
+  <div id="s3" class="scene">
+    <div data-layout-ignore class="glow amber" id="s3-glow" style="width:680px;height:680px;left:-200px;bottom:-240px;"></div>
+    <div class="pad">
+      <div class="eyebrow" id="s3-eye">02 — THE IDEA</div>
+      <div class="rule" id="s3-rule" style="margin-top:26px;"></div>
+      <div style="display:flex; gap:90px; margin-top:48px; flex:1; align-items:center;">
+        <div style="flex:1;">
+          <h1 class="h-md" id="s3-h" style="max-width:760px;">Simulate the mission.<br/>Keep the truth.</h1>
+          <div style="display:flex; flex-direction:column; gap:22px; margin-top:48px;">
+            <div class="chip" id="s3-c1"><span class="dot" style="background:var(--amber)"></span>SPICE orbit + star-tracker attitude</div>
+            <div class="chip" id="s3-c2"><span class="dot" style="background:var(--slate)"></span>camera + optics + detector noise</div>
+            <div class="chip" id="s3-c3"><span class="dot" style="background:#cdd7ea"></span>real Tycho-2 star catalog</div>
+            <div class="chip" id="s3-c4" style="border-color:rgba(240,169,59,0.55); background:rgba(240,169,59,0.08);">
+              <span class="dot" style="background:var(--amber)"></span><span class="amber">→ float-precision centroid truth + manifest</span></div>
+          </div>
+        </div>
+        <div style="width:760px;">
+          <div class="figframe" id="s3-figwrap" style="width:760px; height:600px;">
+            <img id="s3-fig" data-layout-allow-overflow src="sim_vs_real.png" alt="simulated vs real" />
+          </div>
+          <div class="stat-label" id="s3-figcap" style="margin-top:22px; text-align:center;">
+            Simulated <span class="amber">vs</span> real — same DRACO frame, same instant.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== SCENE 4 — MEASURABLE ===================== -->
+  <div id="s4" class="scene">
+    <div data-layout-ignore class="stars" id="stars4"></div>
+    <div data-layout-ignore class="glow amber" id="s4-glow" style="width:760px;height:760px;right:-200px;bottom:-220px;"></div>
+    <div class="pad">
+      <div class="eyebrow" id="s4-eye">03 — IT'S MEASURABLE</div>
+      <div class="rule" id="s4-rule" style="margin-top:26px;"></div>
+      <h1 class="h-md" id="s4-h" style="margin-top:54px; max-width:1200px;">
+        Float truth makes sub-pixel error <span class="amber">measurable</span>.
+      </h1>
+      <div style="display:flex; align-items:flex-end; gap:140px; margin-top:80px;">
+        <div>
+          <div class="stat stat-xl" id="s4-stat">0.0015<span style="font-size:90px;"> px</span></div>
+          <div class="stat-label" id="s4-statlbl" style="margin-top:18px;">constrained-PSF centroid floor</div>
+        </div>
+        <div id="s4-side" style="margin-bottom:36px; display:flex; flex-direction:column; gap:30px;">
+          <div class="h-md mono slate" id="s4-law" style="font-size:62px;">error ∝ 1 / SNR</div>
+          <div class="body" id="s4-note" style="max-width:640px;">
+            Sub-pixel down to <span class="ink mono">SNR ≳ 12</span> — and the framework separates
+            algorithm error from the ±0.5&nbsp;px quantization that hid it.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== SCENE 5 — STRESS-TESTED ===================== -->
+  <div id="s5" class="scene">
+    <div data-layout-ignore class="glow slate" id="s5-glow" style="width:720px;height:720px;left:-180px;top:-200px;"></div>
+    <div class="pad">
+      <div class="eyebrow" id="s5-eye">04 — STRESS-TESTED</div>
+      <div class="rule" id="s5-rule" style="margin-top:26px;"></div>
+      <h1 class="h-md" id="s5-h" style="margin-top:50px; max-width:1280px;">
+        Stable under tracking. Exposes hidden failures.
+      </h1>
+      <div style="display:flex; gap:100px; margin-top:80px;">
+        <div id="s5-col1" style="flex:1; border-left:3px solid var(--amber); padding-left:40px;">
+          <div class="stat stat-lg amber" id="s5-s1">0.0018 px</div>
+          <div class="stat-label" style="margin-top:14px;">tracking median over 900 terminal frames</div>
+          <div class="body mono" style="margin-top:30px; font-size:30px;">
+            <span class="green">0</span> losses · <span class="amber">1353×</span> better than the raw candidate
+          </div>
+        </div>
+        <div id="s5-col2" style="flex:1; border-left:3px solid var(--slate); padding-left:40px;">
+          <div class="stat stat-lg slate" id="s5-s2">16.9°</div>
+          <div class="stat-label" style="margin-top:14px;">roll the <span class="mono">roll=0</span> fallback discards</div>
+          <div class="body mono" style="margin-top:30px; font-size:30px;">
+            → stars mis-placed by <span class="amber">~50 px</span> without real attitude
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== SCENE 6 — PAYOFF: SIM → REAL ===================== -->
+  <div id="s6" class="scene">
+    <div data-layout-ignore class="glow amber" id="s6-glow" style="width:820px;height:820px;left:50%;top:-300px;transform:translateX(-50%);"></div>
+    <div class="pad">
+      <div class="eyebrow" id="s6-eye">05 — SIM → REAL</div>
+      <div class="rule" id="s6-rule" style="margin-top:26px;"></div>
+      <h1 class="h-md" id="s6-h" style="margin-top:48px; max-width:1320px;">
+        Joint <span class="amber">sim + real</span> training wins on both domains.
+      </h1>
+      <div style="display:flex; align-items:flex-end; gap:130px; margin-top:50px;">
+        <div class="bars" id="s6-bars">
+          <div class="refline" id="s6-ref" data-layout-allow-overflow style="bottom:69px;"><span>classical 0.40</span></div>
+          <div class="bar-col">
+            <div class="bar-val slate" id="s6-v1">1.96</div>
+            <div class="bar" id="s6-b1" style="height:340px; background:linear-gradient(180deg,#7C97D6,#42558a);"></div>
+            <div class="bar-cat">sim-only<br/>→ real</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-val" id="s6-v2" style="color:#cdd7ea;">0.52</div>
+            <div class="bar" id="s6-b2" style="height:90px; background:linear-gradient(180deg,#9aa6be,#5d667c);"></div>
+            <div class="bar-cat">real-only<br/>→ real</div>
+          </div>
+          <div class="bar-col">
+            <div class="bar-val green" id="s6-v3">0.49</div>
+            <div class="bar" id="s6-b3" style="height:85px; background:linear-gradient(180deg,#F0A93B,#c07d1d);"></div>
+            <div class="bar-cat amber">joint<br/>→ real</div>
+          </div>
+        </div>
+        <div id="s6-side" style="margin-bottom:40px; max-width:640px;">
+          <div class="stat-label" style="letter-spacing:1px;">CENTROID ERROR ON REAL DART · px</div>
+          <div class="body" id="s6-note" style="margin-top:24px;">
+            The earlier “150× gap” was a dataset artifact. On matched data, joint training is
+            <span class="green">best on real</span> — and best on simulation too
+            (<span class="mono amber">0.051 px</span> vs 0.080).
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== SCENE 7 — CLOSE ===================== -->
+  <div id="s7" class="scene">
+    <div data-layout-ignore class="stars" id="stars7"></div>
+    <div data-layout-ignore class="glow amber" id="s7-glow" style="width:900px;height:900px;left:50%;top:50%;transform:translate(-50%,-50%);opacity:0.8;"></div>
+    <div data-layout-ignore class="ring" id="s7-ring" style="width:1200px;height:1200px;left:50%;top:50%;transform:translate(-50%,-50%);"></div>
+    <div class="pad" style="justify-content:center; align-items:center; text-align:center;">
+      <div class="eyebrow" id="s7-eye">A FAIR EVALUATION BASE</div>
+      <h1 class="h-lg" id="s7-h" style="margin-top:40px; max-width:1500px;">
+        Float-precision truth for<br/>small-body navigation.
+      </h1>
+      <div class="body" id="s7-sub" style="margin-top:44px; max-width:1180px; text-align:center;">
+        Mission geometry · sub-pixel scoring · sim ↔ real validated.
+        The renderer matches <span class="amber">GalSim</span> to machine precision.
+      </div>
+      <div class="eyebrow mono" id="s7-tag" style="margin-top:64px; color:var(--muted); letter-spacing:3px;">
+        DART / DRACO STAR-FIELD SIMULATOR
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  window.__timelines = window.__timelines || {};
+
+  /* deterministic starfield */
+  function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+  function makeStars(id, n, seed){
+    var host=document.getElementById(id); if(!host) return;
+    var rnd=mulberry32(seed);
+    for(var i=0;i<n;i++){
+      var s=document.createElement('div'); s.className='star';
+      var sz=rnd()*2.2+0.8;
+      s.style.width=sz+'px'; s.style.height=sz+'px';
+      s.style.left=(rnd()*1920)+'px'; s.style.top=(rnd()*1080)+'px';
+      s.style.opacity=(rnd()*0.6+0.15).toFixed(2);
+      host.appendChild(s);
+    }
+  }
+  makeStars('stars1',150,1234); makeStars('stars2',90,77); makeStars('stars4',90,909);
+  makeStars('stars7',170,4242);
+
+  var tl = gsap.timeline({ paused:true });
+
+  /* ---- helpers ---- */
+  function ent(sel, from, to, t){ tl.fromTo(sel, from, to, t); }
+  function ambient(sel, t, span, dur, scaleTo){
+    var reps = Math.max(1, Math.ceil(span/dur)) - 1;
+    tl.to(sel, { scale:scaleTo, duration:dur, ease:'sine.inOut', yoyo:true, repeat:reps, transformOrigin:'center center' }, t);
+  }
+  function crossblur(oldSel, newSel, T, dur, blur){
+    dur = dur||0.6; blur = blur||14;
+    tl.to(oldSel, { filter:'blur('+blur+'px)', scale:1.03, opacity:0, duration:dur, ease:'power2.inOut' }, T);
+    tl.set(oldSel, { opacity:0 }, T+dur);
+    tl.fromTo(newSel, { filter:'blur('+blur+'px)', scale:0.965, opacity:0 },
+                      { filter:'blur(0px)', scale:1, opacity:1, duration:dur, ease:'power2.inOut' }, T+0.1);
+  }
+
+  var EI = { opacity:0, y:46 }, EO = { opacity:1, y:0, ease:'power3.out' };
+
+  /* ================= SCENE 1 (0–15) ================= */
+  ent('#s1-eye', {opacity:0, y:24}, {opacity:1, y:0, duration:0.7, ease:'power2.out'}, 0.3);
+  ent('#s1-t1', {opacity:0, y:70}, {opacity:1, y:0, duration:0.9, ease:'power4.out'}, 0.6);
+  ent('#s1-t2', {opacity:0, y:70}, {opacity:1, y:0, duration:0.9, ease:'power4.out'}, 0.85);
+  ent('#s1-sub', {opacity:0, y:34}, {opacity:1, y:0, duration:0.9, ease:'power2.out'}, 1.3);
+  ambient('#s1-glow', 0.3, 13.5, 3.4, 1.14);
+  tl.to('#stars1', { y:-26, duration:13.5, ease:'none' }, 0.3);
+  tl.to('#s1-ring', { rotation:18, duration:14, ease:'none', transformOrigin:'center center' }, 0.3);
+
+  /* ================= SCENE 2 (15–33) ================= */
+  crossblur('#s1', '#s2', 14.4, 0.6, 16);
+  ent('#s2-eye', {opacity:0, x:-30}, {opacity:1, x:0, duration:0.7, ease:'power2.out'}, 15.2);
+  ent('#s2-rule', {scaleX:0}, {scaleX:1, duration:0.9, ease:'power3.inOut'}, 15.35);
+  ent('#s2-h', {opacity:0, y:50}, {opacity:1, y:0, duration:0.9, ease:'power3.out'}, 15.6);
+  ent('#s2-stat', {opacity:0, scale:0.8}, {opacity:1, scale:1, duration:0.9, ease:'back.out(1.5)'}, 16.4);
+  ent('#s2-statlbl', {opacity:0, y:20}, {opacity:1, y:0, duration:0.6, ease:'power2.out'}, 17.1);
+  ent('#s2-body', {opacity:0, x:40}, {opacity:1, x:0, duration:0.9, ease:'power2.out'}, 17.0);
+  ambient('#s2-glow', 15.2, 17.0, 3.8, 1.12);
+
+  /* ================= SCENE 3 (33–53) ================= */
+  crossblur('#s2', '#s3', 32.4, 0.6, 16);
+  ent('#s3-eye', {opacity:0, x:-30}, {opacity:1, x:0, duration:0.7, ease:'power2.out'}, 33.2);
+  ent('#s3-rule', {scaleX:0}, {scaleX:1, duration:0.9, ease:'power3.inOut'}, 33.35);
+  ent('#s3-h', {opacity:0, y:50}, {opacity:1, y:0, duration:0.9, ease:'power3.out'}, 33.6);
+  ent('#s3-c1', {opacity:0, x:-40}, {opacity:1, x:0, duration:0.6, ease:'power2.out'}, 34.2);
+  ent('#s3-c2', {opacity:0, x:-40}, {opacity:1, x:0, duration:0.6, ease:'power2.out'}, 34.4);
+  ent('#s3-c3', {opacity:0, x:-40}, {opacity:1, x:0, duration:0.6, ease:'power2.out'}, 34.6);
+  ent('#s3-c4', {opacity:0, x:-40}, {opacity:1, x:0, duration:0.7, ease:'back.out(1.4)'}, 34.9);
+  ent('#s3-figwrap', {opacity:0, y:60}, {opacity:1, y:0, duration:1.0, ease:'power3.out'}, 34.0);
+  ent('#s3-figcap', {opacity:0}, {opacity:1, duration:0.8, ease:'power1.out'}, 35.2);
+  tl.to('#s3-fig', { scale:1.06, duration:18, ease:'none', transformOrigin:'center center' }, 34.0);
+  ambient('#s3-glow', 33.2, 18.5, 4.2, 1.12);
+
+  /* ================= SCENE 4 (53–72) ================= */
+  crossblur('#s3', '#s4', 52.4, 0.6, 16);
+  ent('#s4-eye', {opacity:0, x:-30}, {opacity:1, x:0, duration:0.7, ease:'power2.out'}, 53.2);
+  ent('#s4-rule', {scaleX:0}, {scaleX:1, duration:0.9, ease:'power3.inOut'}, 53.35);
+  ent('#s4-h', {opacity:0, y:50}, {opacity:1, y:0, duration:0.9, ease:'power3.out'}, 53.6);
+  ent('#s4-stat', {opacity:0, scale:0.82}, {opacity:1, scale:1, duration:1.0, ease:'back.out(1.4)'}, 54.5);
+  ent('#s4-statlbl', {opacity:0, y:20}, {opacity:1, y:0, duration:0.6, ease:'power2.out'}, 55.3);
+  ent('#s4-law', {opacity:0, x:40}, {opacity:1, x:0, duration:0.8, ease:'power3.out'}, 55.1);
+  ent('#s4-note', {opacity:0, y:26}, {opacity:1, y:0, duration:0.8, ease:'power2.out'}, 55.6);
+  ambient('#s4-glow', 53.2, 18.0, 3.6, 1.13);
+
+  /* ================= SCENE 5 (72–90) ================= */
+  crossblur('#s4', '#s5', 71.4, 0.6, 16);
+  ent('#s5-eye', {opacity:0, x:-30}, {opacity:1, x:0, duration:0.7, ease:'power2.out'}, 72.2);
+  ent('#s5-rule', {scaleX:0}, {scaleX:1, duration:0.9, ease:'power3.inOut'}, 72.35);
+  ent('#s5-h', {opacity:0, y:50}, {opacity:1, y:0, duration:0.9, ease:'power3.out'}, 72.6);
+  ent('#s5-col1', {opacity:0, y:50}, {opacity:1, y:0, duration:0.9, ease:'power3.out'}, 73.4);
+  ent('#s5-col2', {opacity:0, y:50}, {opacity:1, y:0, duration:0.9, ease:'power3.out'}, 73.8);
+  ambient('#s5-glow', 72.2, 17.0, 4.0, 1.12);
+
+  /* ================= SCENE 6 (90–110) — payoff ================= */
+  crossblur('#s5', '#s6', 89.4, 0.55, 10);
+  ent('#s6-eye', {opacity:0, x:-30}, {opacity:1, x:0, duration:0.7, ease:'power2.out'}, 90.2);
+  ent('#s6-rule', {scaleX:0}, {scaleX:1, duration:0.9, ease:'power3.inOut'}, 90.35);
+  ent('#s6-h', {opacity:0, y:50}, {opacity:1, y:0, duration:0.9, ease:'power3.out'}, 90.6);
+  ent('#s6-b1', {scaleY:0}, {scaleY:1, duration:0.9, ease:'power3.out'}, 91.4);
+  ent('#s6-b2', {scaleY:0}, {scaleY:1, duration:0.9, ease:'power3.out'}, 91.6);
+  ent('#s6-b3', {scaleY:0}, {scaleY:1, duration:1.0, ease:'back.out(1.3)'}, 91.8);
+  ent('#s6-v1', {opacity:0, y:16}, {opacity:1, y:0, duration:0.5, ease:'power2.out'}, 92.0);
+  ent('#s6-v2', {opacity:0, y:16}, {opacity:1, y:0, duration:0.5, ease:'power2.out'}, 92.2);
+  ent('#s6-v3', {opacity:0, y:16}, {opacity:1, y:0, duration:0.6, ease:'back.out(1.6)'}, 92.5);
+  ent('#s6-ref', {opacity:0, scaleX:0}, {opacity:1, scaleX:1, duration:0.8, ease:'power2.inOut'}, 92.6);
+  ent('#s6-side', {opacity:0, x:40}, {opacity:1, x:0, duration:0.9, ease:'power2.out'}, 92.4);
+  ambient('#s6-glow', 90.2, 19.0, 4.4, 1.10);
+
+  /* ================= SCENE 7 (110–122) — close ================= */
+  crossblur('#s6', '#s7', 109.4, 0.7, 18);
+  ent('#s7-eye', {opacity:0, y:24}, {opacity:1, y:0, duration:0.8, ease:'power2.out'}, 110.3);
+  ent('#s7-h', {opacity:0, y:56}, {opacity:1, y:0, duration:1.1, ease:'power4.out'}, 110.6);
+  ent('#s7-sub', {opacity:0, y:30}, {opacity:1, y:0, duration:1.0, ease:'power2.out'}, 111.4);
+  ent('#s7-tag', {opacity:0}, {opacity:1, duration:1.0, ease:'power1.out'}, 112.4);
+  ambient('#s7-glow', 110.3, 9.0, 4.2, 1.10);
+  tl.to('#s7-ring', { rotation:14, duration:11, ease:'none', transformOrigin:'center center' }, 110.3);
+  /* final resolve — fade out (last scene only) */
+  tl.to(['#s7-h','#s7-sub','#s7-eye','#s7-tag'], { opacity:0, y:-24, duration:0.9, ease:'power2.in' }, 120.6);
+  tl.to('#s7-glow', { opacity:0, duration:1.0, ease:'power1.in' }, 120.6);
+
+  window.__timelines["main"] = tl;
+</script>
+</body>
+</html>

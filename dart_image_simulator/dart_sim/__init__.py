@@ -4,6 +4,7 @@ from .config import load_config
 from .paths import ConfigSource
 from .scene import prepare_config
 from .simulator import Simulator
+from .services import ServiceResult
 from .models import (
     CameraConfig,
     DetectorConfig,
@@ -34,6 +35,7 @@ __all__ = [
     "load_config",
     "prepare_config",
     "Simulator",
+    "ServiceResult",
 ]
 
 __version__ = "0.1.0"

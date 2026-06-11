@@ -16,9 +16,15 @@ PACKAGE_ROOT = Path(__file__).resolve().parent
 if str(PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(PACKAGE_ROOT))
 
-from dart_sim import Simulator, prepare_config
+from dart_sim import prepare_config
 from dart_sim.gui_state import cli_command
-from dart_sim.io import write_run
+from dart_sim.models import TaskCapabilities
+from dart_sim.raw_pipeline import load_raw_input, resolve_authoritative_raw_path
+from dart_sim.services import (
+    process_real_raw as process_raw_service,
+    simulate as simulate_service,
+    write_products,
+)
 from dart_sim.spice_backend import parse_meta_kernel_paths
 
 
@@ -125,10 +131,23 @@ def _config_mapping() -> dict:
     elif st.session_state.catalog_mode == "csv_pixel":
         catalog["path"] = st.session_state.catalog_path
     return {
+        "mission": "dart" if st.session_state.task_profile == "DART" else "custom",
+        "instrument": "draco",
+        "capabilities": {
+            "simulation": True,
+            "spice": st.session_state.task_profile == "DART",
+            "real_raw": st.session_state.task_profile == "DART",
+        },
         "input_mode": st.session_state.input_mode,
         "dimensions": [int(st.session_state.height), int(st.session_state.width)],
         "seed": int(st.session_state.seed),
         **exposure,
+        "timeline": {
+            "start_epoch_utc": st.session_state.start_epoch_utc,
+            "cadence_s": float(st.session_state.cadence_s),
+            "frame_count": int(st.session_state.frame_count),
+            "integration_samples": int(st.session_state.integration_samples),
+        },
         "camera": {"pixel_pitch_um": float(st.session_state.pixel_pitch_um)},
         "optics": {
             "focal_length_m": float(st.session_state.focal_length_m),
@@ -148,6 +167,12 @@ def _config_mapping() -> dict:
             "prnu_fraction": float(st.session_state.prnu),
             "hot_pixel_fraction": float(st.session_state.hot_fraction),
             "quantize": bool(st.session_state.quantize),
+        },
+        "observability": {
+            "detection_product": st.session_state.detection_product,
+            "detection_threshold_snr": float(
+                st.session_state.detection_threshold_snr
+            ),
         },
         "psf": {
             "model": st.session_state.psf_model,
@@ -203,6 +228,20 @@ def _apply_preset(path: Path) -> None:
         ",".join(str(value) for value in raw_exposure)
         if isinstance(raw_exposure, list)
         else str(raw_exposure)
+    )
+    timeline = data.get("timeline", {})
+    st.session_state.start_epoch_utc = timeline.get(
+        "start_epoch_utc",
+        data.get("spice", {}).get("epoch_utc", "2022-09-26T23:14:00Z"),
+    )
+    st.session_state.cadence_s = timeline.get("cadence_s", 0.1)
+    st.session_state.frame_count = timeline.get(
+        "frame_count",
+        len(raw_exposure) if isinstance(raw_exposure, list) else 1,
+    )
+    st.session_state.integration_samples = timeline.get(
+        "integration_samples",
+        1,
     )
     for key, default in {
         "focal_length_m": 2.6283343,
@@ -278,7 +317,8 @@ def _apply_preset(path: Path) -> None:
     )
     spice = data.get("spice", {})
     st.session_state.meta_kernel = spice.get(
-        "meta_kernel", "output/spice_kernels/dart_v04.tm"
+        "meta_kernel",
+        str(PACKAGE_ROOT.parent / "output" / "spice_kernels" / "dart_v04.tm"),
     )
     st.session_state.observer = str(spice.get("observer", "-135"))
     st.session_state.camera_frame = spice.get("camera_frame", "DART_DRACO")
@@ -293,6 +333,15 @@ def _apply_preset(path: Path) -> None:
     st.session_state.catalog_mag_min = 10.5
     st.session_state.catalog_mag_max = 14.5
     st.session_state.catalog_path = ""
+    observability = data.get("observability", {})
+    st.session_state.detection_product = observability.get(
+        "detection_product",
+        "detector_float",
+    )
+    st.session_state.detection_threshold_snr = observability.get(
+        "detection_threshold_snr",
+        5.0,
+    )
     st.session_state.camera_to_inertial = "[[1, 0, 0], [0, 1, 0], [0, 0, 1]]"
 
 
@@ -325,9 +374,16 @@ if "targets_table" not in st.session_state:
     _apply_preset(PRESETS["短曝光 5 ms"])
 if "input_mode" not in st.session_state:
     st.session_state.input_mode = "direct"
+if "task_profile" not in st.session_state:
+    st.session_state.task_profile = "DART"
 
 with st.sidebar:
     st.subheader("运行控制")
+    st.selectbox(
+        "任务能力",
+        ["DART", "仅仿真"],
+        key="task_profile",
+    )
     preset_name = st.selectbox("预设", list(PRESETS), key="preset_name")
     if st.button("载入预设", use_container_width=True):
         _apply_preset(PRESETS[preset_name])
@@ -350,9 +406,12 @@ with st.sidebar:
 st.title("DART/DRACO 图像仿真工作台")
 st.caption("浮点场景、可调曝光、多目标、星表、PSF、探测器响应与 SPICE 几何统一入口")
 
-camera_tab, psf_tab, target_tab, external_tab = st.tabs(
-    ["相机与曝光", "PSF 与探测器", "多目标", "模板、星表与 SPICE"]
-)
+tab_labels = ["相机与曝光", "PSF 与探测器", "多目标", "模板、星表与 SPICE"]
+if st.session_state.task_profile == "DART":
+    tab_labels.append("真实 RAW")
+workbench_tabs = st.tabs(tab_labels)
+camera_tab, psf_tab, target_tab, external_tab = workbench_tabs[:4]
+raw_tab = workbench_tabs[4] if len(workbench_tabs) == 5 else None
 
 with camera_tab:
     c1, c2, c3 = st.columns(3)
@@ -362,6 +421,15 @@ with camera_tab:
     c1.selectbox("曝光模式", list(EXPOSURE_LABELS), key="exposure_mode")
     c2.text_input("曝光值 / ms（逗号分隔）", key="exposure_values")
     c3.number_input("像元尺寸 / um", min_value=0.1, format="%.4f", key="pixel_pitch_um")
+    c1.text_input("首帧历元 UTC", key="start_epoch_utc")
+    c2.number_input("帧间隔 / s", min_value=0.000001, key="cadence_s")
+    c3.number_input("批量帧数", min_value=1, step=1, key="frame_count")
+    c1.number_input(
+        "曝光内积分采样数",
+        min_value=1,
+        step=1,
+        key="integration_samples",
+    )
     c1.number_input("焦距 / m", min_value=0.001, format="%.7f", key="focal_length_m")
     c2.number_input("口径 / m", min_value=0.001, format="%.5f", key="aperture_m")
     c3.number_input("通光效率", min_value=0.001, max_value=1.0, key="throughput")
@@ -435,6 +503,16 @@ with external_tab:
     e1.number_input("随机星数", min_value=0, max_value=10000, key="catalog_count")
     e2.number_input("最亮星等", key="catalog_mag_min")
     e3.number_input("最暗星等", key="catalog_mag_max")
+    e1.selectbox(
+        "检测产品",
+        ["scene_float", "detector_float", "raw_dn"],
+        key="detection_product",
+    )
+    e2.number_input(
+        "检测阈值 / SNR",
+        min_value=0.1,
+        key="detection_threshold_snr",
+    )
     st.text_input(
         "相机到惯性系 3×3 矩阵（YAML）",
         key="camera_to_inertial",
@@ -458,9 +536,93 @@ with external_tab:
         except Exception as exc:
             st.error(str(exc))
 
+if raw_tab is not None:
+    with raw_tab:
+        st.caption(
+            "输入浏览 PNG 时优先读取同名 FITS。输出是恢复估计，不是真实无噪声真值。"
+        )
+        raw_input_path = st.text_input(
+            "DART RAW FITS 或同名浏览 PNG",
+            str(
+                Path(
+                    r"E:\Datasets\DART\data_dracoraw\approach\2022\240"
+                )
+                / "dart_0399345229_14197_02_raw.png"
+            ),
+            key="raw_input_path",
+        )
+        raw_output_dir = st.text_input(
+            "RAW 输出目录",
+            "output/dart_image_simulator_raw/gui_run",
+            key="raw_output_dir",
+        )
+        r1, r2, r3 = st.columns(3)
+        raw_preset = r1.selectbox(
+            "恢复强度",
+            ["conservative", "standard", "strong"],
+            index=1,
+            key="raw_preset",
+        )
+        raw_gain = r2.number_input(
+            "增益 / e-/DN",
+            min_value=0.01,
+            value=15.0,
+            key="raw_gain",
+        )
+        raw_bit_depth = r3.selectbox(
+            "权威 DN 位深",
+            [8, 10, 12, 14, 16, 32],
+            index=4,
+            key="raw_bit_depth",
+        )
+        raw_clicked = st.button(
+            "处理 RAW",
+            type="primary",
+            use_container_width=True,
+        )
+        if raw_clicked:
+            try:
+                requested = Path(raw_input_path)
+                scientific_source = resolve_authoritative_raw_path(requested)
+                raw_input = load_raw_input(
+                    scientific_source,
+                    capabilities=TaskCapabilities(
+                        simulation=True,
+                        spice=True,
+                        real_raw=True,
+                    ),
+                    fits_metadata={
+                        "product_role": "raw_dn",
+                        "gain_e_per_dn": raw_gain,
+                        "bit_depth": raw_bit_depth,
+                        "orientation": "detector_native",
+                        "instrument": "DRACO",
+                    },
+                )
+                restored = process_raw_service(raw_input, preset=raw_preset)
+                raw_written = write_products(
+                    restored.data["result"],
+                    raw_output_dir,
+                )
+                st.session_state.last_raw_paths = raw_written.data["paths"]
+                st.session_state.last_raw_quality = restored.data["quality_report"]
+                if requested != scientific_source:
+                    st.info(f"浏览 PNG 已映射到科学 FITS：{scientific_source}")
+                st.success("RAW 恢复完成；产品已标注为 estimate，truth_available=false。")
+            except Exception as exc:
+                st.error(str(exc))
+        last_raw_paths = st.session_state.get("last_raw_paths")
+        last_raw_quality = st.session_state.get("last_raw_quality")
+        if last_raw_paths:
+            preview_path = Path(last_raw_paths["preview"])
+            if preview_path.is_file():
+                st.image(str(preview_path), caption="保星去噪估计预览")
+        if last_raw_quality:
+            st.json(last_raw_quality)
+
 try:
     mapping = _config_mapping()
-    normalized = prepare_config(mapping)
+    normalized = prepare_config(mapping, base_dir=PACKAGE_ROOT)
     yaml_text = yaml.safe_dump(mapping, sort_keys=False, allow_unicode=True)
     config_error = None
 except Exception as exc:
@@ -485,8 +647,9 @@ if run_clicked:
         st.error(config_error)
     else:
         with st.spinner("正在仿真并写出产物..."):
-            result = Simulator(normalized).run()
-            paths = write_run(result, output_dir)
+            simulated = simulate_service(mapping, base_dir=PACKAGE_ROOT)
+            result = simulated.data["result"]
+            paths = write_products(result, output_dir).data["paths"]
             st.session_state.last_result = result
             st.session_state.last_paths = paths
 

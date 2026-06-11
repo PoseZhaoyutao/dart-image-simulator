@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from .detector import apply_detector
+from .detector import simulate_detector_products
 from .geometry import CameraProjection, project_los
 from .models import SimulationConfig, TargetConfig
 from .photometry import AU_KM, apparent_magnitude_reflected, electrons_from_magnitude
@@ -54,6 +54,9 @@ class SimulatedFrame:
     index: int
     exposure_s: float
     image: np.ndarray
+    scene_float: np.ndarray
+    detector_float: np.ndarray
+    raw_dn: np.ndarray
     targets: tuple[TargetTruth, ...]
     start_utc: datetime | None = None
     midpoint_utc: datetime | None = None
@@ -480,7 +483,7 @@ class Simulator:
                 )
             )
         truths.extend(invalid_truths)
-        image = apply_detector(
+        products = simulate_detector_products(
             scene,
             frame.exposure_s,
             cfg.detector,
@@ -489,7 +492,10 @@ class Simulator:
         return SimulatedFrame(
             index=frame.index,
             exposure_s=frame.exposure_s,
-            image=image,
+            image=products.detector_float,
+            scene_float=products.scene_float,
+            detector_float=products.detector_float,
+            raw_dn=products.raw_dn,
             targets=tuple(truths),
             start_utc=frame.start_utc,
             midpoint_utc=frame.midpoint_utc,
@@ -509,7 +515,7 @@ class Simulator:
                     if cfg.timeline.on_frame_error == "fail_run":
                         raise
                     shape = (cfg.camera.height, cfg.camera.width)
-                    image = apply_detector(
+                    products = simulate_detector_products(
                         np.zeros(shape, dtype=np.float64),
                         frame.exposure_s,
                         cfg.detector,
@@ -519,7 +525,10 @@ class Simulator:
                         SimulatedFrame(
                             index=frame.index,
                             exposure_s=frame.exposure_s,
-                            image=image,
+                            image=products.detector_float,
+                            scene_float=products.scene_float,
+                            detector_float=products.detector_float,
+                            raw_dn=products.raw_dn,
                             targets=(),
                             start_utc=frame.start_utc,
                             midpoint_utc=frame.midpoint_utc,

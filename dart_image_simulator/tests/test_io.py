@@ -68,3 +68,40 @@ def test_write_run_separates_catalog_star_truth(tmp_path: Path):
     assert "target" in paths["targets"].read_text(encoding="utf-8")
     assert "TYC-1" not in paths["targets"].read_text(encoding="utf-8")
     assert "TYC-1" in paths["stars"].read_text(encoding="utf-8")
+
+
+def test_write_run_emits_authoritative_product_fits(tmp_path: Path):
+    config = load_config(
+        {
+            "dimensions": [16, 16],
+            "seed": 8,
+            "detector": {"quantize": True, "adc_bits": 12},
+            "targets": [
+                {
+                    "name": "target",
+                    "model": "fixed_pixel",
+                    "x": 8,
+                    "y": 8,
+                    "signal_electrons": 100,
+                }
+            ],
+        }
+    )
+
+    paths = write_run(Simulator(config).run(), tmp_path)
+
+    for product, unit, kind in (
+        ("scene_float", "electron", "f"),
+        ("detector_float", "DN", "f"),
+        ("raw_dn", "DN", "u"),
+    ):
+        path = paths[product][0]
+        header = fits.getheader(path)
+        data = fits.getdata(path)
+        assert header["PRODTYPE"] == product
+        assert header["BUNIT"] == unit
+        assert data.dtype.kind == kind
+    assert paths["sequence_index"].is_file()
+    for product in ("scene_float", "detector_float", "raw_dn"):
+        cube = fits.getdata(paths["cubes"][product])
+        assert cube.shape == (1, 16, 16)

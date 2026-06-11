@@ -12,6 +12,7 @@ from astropy.io import fits
 from astropy.table import Table
 from PIL import Image
 
+from .raw_models import RawRestorationResult
 from .simulator import SimulationResult
 
 
@@ -210,3 +211,63 @@ def write_run(result: SimulationResult, output_dir: str | Path) -> dict:
         "cubes": cubes,
         "summary": summary_path,
     }
+
+
+def write_raw_restoration(
+    result: RawRestorationResult,
+    output_dir: str | Path,
+    *,
+    overwrite: bool = False,
+) -> dict[str, Path]:
+    """Write real-observation restoration products as estimates, never truth."""
+
+    root = Path(output_dir) / "estimates"
+    root.mkdir(parents=True, exist_ok=True)
+    arrays = {
+        "calibrated_raw": result.calibrated_raw,
+        "denoised_estimate": result.denoised_estimate,
+        "residual": result.residual,
+        "valid_mask": np.asarray(result.valid_mask, dtype=np.uint8),
+    }
+    paths = {name: root / f"{name}.fits" for name in arrays}
+    paths.update(
+        {
+            "quality_report": root / "quality_report.json",
+            "provenance": root / "provenance.json",
+            "preview": root / "denoised_estimate.png",
+        }
+    )
+    if not overwrite:
+        existing = [path for path in paths.values() if path.exists()]
+        if existing:
+            raise FileExistsError(f"RAW restoration output exists: {existing[0]}")
+
+    base_header = fits.Header()
+    base_header["HIERARCH PRODUCT_ROLE"] = str(
+        result.provenance.get("product_role", "estimate")
+    )
+    base_header["TRUTHAVL"] = bool(
+        result.provenance.get("truth_available", False)
+    )
+    base_header["HIERARCH SOURCE_ROLE"] = str(
+        result.provenance.get("source_role", "real_observation")
+    )
+    for name, array in arrays.items():
+        header = base_header.copy()
+        header["PRODTYPE"] = name
+        header["BUNIT"] = "mask" if name == "valid_mask" else "DN"
+        fits.PrimaryHDU(np.asarray(array), header).writeto(
+            paths[name],
+            overwrite=overwrite,
+        )
+
+    paths["quality_report"].write_text(
+        json.dumps(result.quality_report, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    paths["provenance"].write_text(
+        json.dumps(result.provenance, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+    Image.fromarray(_display(result.denoised_estimate, 8)).save(paths["preview"])
+    return paths

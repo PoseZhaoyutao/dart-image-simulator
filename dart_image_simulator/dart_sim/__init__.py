@@ -14,6 +14,7 @@ from .models import (
     SimulationConfig,
     TaskCapabilities,
     TargetConfig,
+    TimelineConfig,
 )
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "SimulationConfig",
     "TaskCapabilities",
     "TargetConfig",
+    "TimelineConfig",
     "load_config",
     "prepare_config",
     "Simulator",

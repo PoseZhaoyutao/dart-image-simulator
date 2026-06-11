@@ -19,6 +19,7 @@ from .models import (
     SimulationConfig,
     TaskCapabilities,
     TargetConfig,
+    TimelineConfig,
 )
 from .paths import ConfigInput, ConfigSource
 
@@ -282,6 +283,7 @@ def load_config(source: ConfigInput) -> SimulationConfig:
         detector=DetectorConfig(**_mapping(data.get("detector"), "detector")),
         psf=PSFConfig(**_mapping(data.get("psf"), "psf")),
         exposure=_exposure_config(data),
+        timeline=TimelineConfig(**_mapping(data.get("timeline"), "timeline")),
         observability=ObservabilityConfig(
             **_mapping(data.get("observability"), "observability")
         ),

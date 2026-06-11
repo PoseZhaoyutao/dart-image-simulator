@@ -164,6 +164,50 @@ class ExposureConfig:
 
 
 @dataclass(frozen=True)
+class TimelineConfig:
+    start_epoch_utc: str = "2000-01-01T12:00:00Z"
+    cadence_s: float | None = None
+    frame_count: int | None = None
+    duration_s: float | None = None
+    allow_overlap: bool = False
+    integration_samples: int = 1
+    integration_rule: str = "midpoint"
+    on_frame_error: str = "fail_run"
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.start_epoch_utc, str) or not self.start_epoch_utc.strip():
+            raise ValueError("timeline start_epoch_utc must be a non-empty string")
+        if self.cadence_s is not None:
+            _positive_finite(float(self.cadence_s), "timeline cadence_s")
+        if self.frame_count is not None and (
+            isinstance(self.frame_count, bool)
+            or not isinstance(self.frame_count, int)
+            or self.frame_count <= 0
+        ):
+            raise ValueError("timeline frame_count must be a positive integer")
+        if self.duration_s is not None:
+            _positive_finite(float(self.duration_s), "timeline duration_s")
+        if (
+            isinstance(self.integration_samples, bool)
+            or not isinstance(self.integration_samples, int)
+            or self.integration_samples <= 0
+        ):
+            raise ValueError("timeline integration_samples must be a positive integer")
+        if self.integration_rule not in {"midpoint", "trapezoidal"}:
+            raise ValueError(
+                "timeline integration_rule must be 'midpoint' or 'trapezoidal'"
+            )
+        if self.integration_rule == "trapezoidal" and self.integration_samples < 2:
+            raise ValueError(
+                "trapezoidal integration requires at least two samples"
+            )
+        if self.on_frame_error not in {"continue", "fail_run"}:
+            raise ValueError(
+                "timeline on_frame_error must be 'continue' or 'fail_run'"
+            )
+
+
+@dataclass(frozen=True)
 class TaskCapabilities:
     simulation: bool = True
     spice: bool = False
@@ -310,6 +354,7 @@ class SimulationConfig:
     detector: DetectorConfig = field(default_factory=DetectorConfig)
     psf: PSFConfig = field(default_factory=PSFConfig)
     exposure: ExposureConfig = field(default_factory=ExposureConfig)
+    timeline: TimelineConfig = field(default_factory=TimelineConfig)
     observability: ObservabilityConfig = field(default_factory=ObservabilityConfig)
     targets: tuple[TargetConfig, ...] = ()
     seed: int | None = None

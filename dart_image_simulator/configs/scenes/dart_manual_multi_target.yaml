@@ -4,6 +4,13 @@ input_mode: direct
 dimensions: [256, 256]
 seed: 20260611
 exposure_ms: 5
+timeline:
+  start_epoch_utc: "2022-09-26T23:14:00Z"
+  cadence_s: 0.1
+  frame_count: 10
+  integration_samples: 1
+  integration_rule: midpoint
+  on_frame_error: fail_run
 targets:
   - name: didymos_manual
     model: fixed_pixel

@@ -1,0 +1,23 @@
+mission_config: ../missions/dart.yaml
+instrument_config: ../instruments/draco.yaml
+input_mode: spice
+seed: 20260611
+exposure_ms: 5
+timeline:
+  start_epoch_utc: "2022-09-26T23:14:00Z"
+  cadence_s: 0.1
+  frame_count: 20
+  integration_samples: 3
+  integration_rule: midpoint
+  on_frame_error: fail_run
+targets:
+  - name: didymos
+    model: spice
+    target: "920065803"
+    radius_km: 0.39
+    albedo: 0.15
+  - name: dimorphos
+    model: spice
+    target: "120065803"
+    radius_km: 0.08
+    albedo: 0.15

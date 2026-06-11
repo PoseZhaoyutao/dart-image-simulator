@@ -18,9 +18,7 @@ from .models import (
     SimulationConfig,
     TargetConfig,
 )
-
-
-ConfigSource = Mapping[str, Any] | str | Path | SimulationConfig
+from .paths import ConfigInput, ConfigSource
 
 
 def _mapping(value: Any, name: str) -> dict[str, Any]:
@@ -31,9 +29,11 @@ def _mapping(value: Any, name: str) -> dict[str, Any]:
     return dict(value)
 
 
-def _load_mapping(source: ConfigSource) -> dict[str, Any]:
+def _load_mapping(source: ConfigInput) -> dict[str, Any]:
     if isinstance(source, SimulationConfig):
         raise TypeError("normalized SimulationConfig does not need mapping conversion")
+    if isinstance(source, ConfigSource):
+        return dict(source.data)
     if isinstance(source, Mapping):
         return dict(source)
     if not isinstance(source, (str, Path)):
@@ -244,7 +244,7 @@ def _target_config(raw: Any) -> TargetConfig:
     )
 
 
-def load_config(source: ConfigSource) -> SimulationConfig:
+def load_config(source: ConfigInput) -> SimulationConfig:
     """Return a validated, immutable configuration."""
 
     if isinstance(source, SimulationConfig):

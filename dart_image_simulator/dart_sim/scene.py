@@ -8,48 +8,31 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import yaml
 
 from .catalogs import load_pixel_catalog, random_pixel_catalog
-from .config import ConfigSource, load_config
+from .config import load_config
 from .geometry import CameraProjection, project_los
 from .input_modes import load_template_metadata
 from .models import SimulationConfig
+from .paths import ConfigInput, normalize_config_paths, read_config_source
 from .photometry import AU_KM, apparent_magnitude_reflected
 from .spice_backend import SpicePyProvider, parse_meta_kernel_paths
 from .spice_geometry import SpiceScene, target_geometry
 
 
-def _source_mapping(source: ConfigSource) -> tuple[dict[str, Any], Path]:
-    if isinstance(source, SimulationConfig):
-        raise TypeError("prepare_config expects a mapping or YAML path")
-    if isinstance(source, Mapping):
-        return dict(source), Path.cwd()
-    path = Path(source).resolve()
-    loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    if not isinstance(loaded, Mapping):
-        raise TypeError("YAML configuration root must be a mapping")
-    return dict(loaded), path.parent
-
-
-def _resolved_path(value: str | Path, base: Path) -> Path:
-    path = Path(value)
-    return path if path.is_absolute() else (base / path).resolve()
-
-
-def _apply_template(data: dict[str, Any], base: Path) -> None:
+def _apply_template(data: dict[str, Any]) -> None:
     template = dict(data.get("template") or {})
     path = template.get("path")
     if not path:
         raise ValueError("template input mode requires template.path")
-    metadata = load_template_metadata(_resolved_path(path, base))
+    metadata = load_template_metadata(Path(path))
     data["dimensions"] = list(metadata.shape)
     if metadata.exposure_s is not None:
         data["exposure"] = metadata.exposure_s
         data.pop("exposure_ms", None)
 
 
-def _append_catalog(data: dict[str, Any], base: Path) -> None:
+def _append_catalog(data: dict[str, Any]) -> None:
     catalog = dict(data.get("catalog") or {})
     mode = catalog.get("mode", "none")
     if mode in {None, "none"}:
@@ -63,7 +46,7 @@ def _append_catalog(data: dict[str, Any], base: Path) -> None:
         path = catalog.get("path")
         if not path:
             raise ValueError("csv_pixel catalog requires catalog.path")
-        stars = load_pixel_catalog(_resolved_path(path, base))
+        stars = load_pixel_catalog(Path(path))
     elif mode == "random_pixel":
         magnitude_range = tuple(catalog.get("magnitude_range", [10.5, 14.5]))
         stars = random_pixel_catalog(
@@ -119,7 +102,6 @@ def _resolve_inertial(config: SimulationConfig, data: dict[str, Any]) -> Simulat
 def _resolve_spice(
     config: SimulationConfig,
     data: dict[str, Any],
-    base: Path,
 ) -> SimulationConfig:
     spice_targets = [target for target in config.targets if target.model == "spice"]
     if not spice_targets:
@@ -128,7 +110,7 @@ def _resolve_spice(
     meta_value = values.get("meta_kernel")
     if not meta_value:
         raise ValueError("SPICE targets require spice.meta_kernel")
-    meta_kernel = _resolved_path(meta_value, base)
+    meta_kernel = Path(meta_value)
     preflight = parse_meta_kernel_paths(meta_kernel)
     if preflight.missing:
         missing = "\n".join(str(path) for path in preflight.missing)
@@ -205,23 +187,27 @@ def _resolve_spice(
 
 
 def prepare_config(
-    source: ConfigSource,
+    source: ConfigInput,
     *,
     input_mode: str | None = None,
+    base_dir: str | Path | None = None,
 ) -> SimulationConfig:
     """Normalize all supported input modes into one simulation configuration."""
 
     if isinstance(source, SimulationConfig):
         return source
-    data, base = _source_mapping(source)
+    resolved_source = normalize_config_paths(
+        read_config_source(source, base_dir=base_dir)
+    )
+    data = dict(resolved_source.data)
     mode = input_mode or str(data.get("input_mode", "direct"))
     if mode not in {"direct", "physical", "preset", "template", "spice"}:
         raise ValueError(f"unsupported input mode: {mode!r}")
     if mode == "template":
-        _apply_template(data, base)
-    _append_catalog(data, base)
+        _apply_template(data)
+    _append_catalog(data)
     config = load_config(data)
     config = _resolve_inertial(config, data)
     if mode == "spice" or any(target.model == "spice" for target in config.targets):
-        config = _resolve_spice(config, data, base)
+        config = _resolve_spice(config, data)
     return config

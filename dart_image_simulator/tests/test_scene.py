@@ -23,6 +23,34 @@ def test_prepare_config_adds_random_catalog_stars():
     assert all(target.kind == "star" for target in config.targets)
 
 
+def test_prepare_config_random_catalog_mapping_needs_no_base_dir():
+    config = prepare_config(
+        {
+            "dimensions": [24, 24],
+            "catalog": {"mode": "random_pixel", "count": 1, "seed": 4},
+        }
+    )
+
+    assert len(config.targets) == 1
+
+
+def test_prepare_config_catalog_uses_explicit_base_dir(tmp_path: Path):
+    (tmp_path / "stars.csv").write_text(
+        "name,x,y,apparent_magnitude\nTYC-BASE,10,11,12\n",
+        encoding="utf-8",
+    )
+
+    config = prepare_config(
+        {
+            "dimensions": [24, 24],
+            "catalog": {"mode": "csv_pixel", "path": "stars.csv"},
+        },
+        base_dir=tmp_path,
+    )
+
+    assert config.targets[0].name == "TYC-BASE"
+
+
 def test_prepare_config_template_mode_inherits_shape_and_exposure(tmp_path: Path):
     template = tmp_path / "template.fits"
     header = fits.Header()

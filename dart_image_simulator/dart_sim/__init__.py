@@ -1,6 +1,7 @@
 """Public configuration API for the standalone DART image simulator."""
 
 from .config import load_config
+from .paths import ConfigSource
 from .scene import prepare_config
 from .simulator import Simulator
 from .models import (
@@ -15,6 +16,7 @@ from .models import (
 
 __all__ = [
     "CameraConfig",
+    "ConfigSource",
     "DetectorConfig",
     "ExposureConfig",
     "OpticsConfig",

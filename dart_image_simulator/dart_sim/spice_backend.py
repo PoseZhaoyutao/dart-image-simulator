@@ -6,8 +6,11 @@ from dataclasses import dataclass
 import hashlib
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 
 import numpy as np
+
+from .errors import DartSimError
 
 
 @dataclass(frozen=True)
@@ -16,6 +19,8 @@ class KernelPreflight:
     resolved: tuple[Path, ...]
     missing: tuple[Path, ...]
     sha256: dict[str, str]
+    parse_errors: tuple[str, ...] = ()
+    kernel_types: dict[str, str] | None = None
 
 
 def _sha256(path: Path) -> str:
@@ -26,31 +31,106 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _quoted_array(text: str, name: str) -> list[str]:
+    match = re.search(rf"\b{name}\s*=\s*\((.*?)\)", text, re.I | re.S)
+    return [] if match is None else re.findall(r"'([^']*)'", match.group(1))
+
+
+def _kernel_type(path: Path) -> str:
+    return {
+        ".tls": "LSK",
+        ".tpc": "PCK",
+        ".tf": "FK",
+        ".ti": "IK",
+        ".tsc": "SCLK",
+        ".bsp": "SPK",
+        ".bc": "CK",
+        ".bds": "DSK",
+    }.get(path.suffix.lower(), "UNKNOWN")
+
+
 def parse_meta_kernel_paths(meta_kernel: str | Path) -> KernelPreflight:
     meta = Path(meta_kernel).resolve()
+    if not meta.is_file():
+        raise DartSimError(
+            code="SPICE-E001",
+            message_zh="未找到 SPICE meta-kernel",
+            context={"最终路径": str(meta)},
+            suggestion_zh="检查任务配置中的 spice.meta_kernel 路径。",
+        )
     text = meta.read_text(encoding="utf-8", errors="replace")
-    symbols = re.findall(r"PATH_SYMBOLS\s*=\s*\(\s*'([^']+)'", text, re.I)
-    values = re.findall(r"PATH_VALUES\s*=\s*\(\s*'([^']+)'", text, re.I)
+    symbols = _quoted_array(text, "PATH_SYMBOLS")
+    values = _quoted_array(text, "PATH_VALUES")
+    errors: list[str] = []
+    if len(symbols) != len(values):
+        errors.append(
+            "PATH_SYMBOLS 与 PATH_VALUES 的数量不一致 "
+            f"({len(symbols)} != {len(values)})"
+        )
     mapping = dict(zip(symbols, values))
-    entries_match = re.search(
-        r"KERNELS_TO_LOAD\s*=\s*\((.*?)\)\s*\\begintext",
-        text,
-        re.I | re.S,
-    )
-    entries = [] if entries_match is None else re.findall(r"'([^']+)'", entries_match.group(1))
-    resolved, missing = [], []
+    entries = _quoted_array(text, "KERNELS_TO_LOAD")
+    if not entries:
+        errors.append("未找到 KERNELS_TO_LOAD 条目")
+
+    resolved: list[Path] = []
+    missing: list[Path] = []
     for entry in entries:
+        used_symbols = re.findall(r"\$([A-Za-z0-9_]+)", entry)
+        undefined = [symbol for symbol in used_symbols if symbol not in mapping]
+        if undefined:
+            errors.append(
+                f"内核条目 {entry!r} 使用了未定义符号: {', '.join(undefined)}"
+            )
+            continue
         expanded = entry
-        for symbol, value in mapping.items():
-            expanded = expanded.replace(f"${symbol}", value)
-        path = (meta.parent / expanded).resolve()
+        for symbol in used_symbols:
+            expanded = expanded.replace(f"${symbol}", mapping[symbol])
+        path = Path(expanded)
+        path = path.resolve() if path.is_absolute() else (meta.parent / path).resolve()
         (resolved if path.exists() else missing).append(path)
+    kernel_types = {
+        str(path): _kernel_type(path) for path in (*resolved, *missing)
+    }
     return KernelPreflight(
         meta_kernel=meta,
         resolved=tuple(resolved),
         missing=tuple(missing),
         sha256={str(path): _sha256(path) for path in resolved},
+        parse_errors=tuple(errors),
+        kernel_types=kernel_types,
     )
+
+
+def materialize_absolute_meta_kernel(
+    report: KernelPreflight,
+    output_dir: str | Path,
+) -> Path:
+    """Write a temporary meta-kernel containing only absolute kernel paths."""
+
+    if report.parse_errors:
+        raise DartSimError(
+            code="SPICE-E003",
+            message_zh="无法解析 SPICE meta-kernel",
+            context={"错误": "；".join(report.parse_errors)},
+        )
+    if report.missing:
+        raise DartSimError(
+            code="SPICE-E002",
+            message_zh="SPICE meta-kernel 引用了缺失文件",
+            context={"缺失数量": len(report.missing)},
+        )
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    generated = destination / f"{report.meta_kernel.stem}_absolute.tm"
+    entries = "\n".join(
+        f"   '{str(path).replace(chr(92), '/')}'" for path in report.resolved
+    )
+    generated.write_text(
+        "KPL/MK\n\\begindata\nKERNELS_TO_LOAD = (\n"
+        f"{entries}\n)\n\\begintext\n",
+        encoding="utf-8",
+    )
+    return generated
 
 
 class SpicePyProvider:
@@ -59,8 +139,18 @@ class SpicePyProvider:
 
         self.spice = spice
         self.kernels = tuple(Path(path).resolve() for path in kernels)
+        self._temporary_directories: list[TemporaryDirectory] = []
         for path in self.kernels:
-            spice.furnsh(str(path))
+            load_path = path
+            if path.suffix.lower() == ".tm":
+                report = parse_meta_kernel_paths(path)
+                temporary = TemporaryDirectory(prefix="dart_sim_spice_")
+                self._temporary_directories.append(temporary)
+                load_path = materialize_absolute_meta_kernel(
+                    report,
+                    temporary.name,
+                )
+            spice.furnsh(str(load_path))
 
     def state(self, target, et, frame, abcorr, observer):
         state, _ = self.spice.spkezr(str(target), float(et), frame, abcorr, str(observer))
@@ -74,3 +164,6 @@ class SpicePyProvider:
 
     def close(self):
         self.spice.kclear()
+        for temporary in self._temporary_directories:
+            temporary.cleanup()
+        self._temporary_directories.clear()

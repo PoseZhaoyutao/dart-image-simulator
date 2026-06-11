@@ -2,7 +2,9 @@ from pathlib import Path
 
 import numpy as np
 from astropy.io import fits
+import pytest
 
+from dart_sim.errors import DartSimError
 from dart_sim.scene import prepare_config
 
 
@@ -86,3 +88,35 @@ def test_prepare_config_projects_inertial_direction():
     assert config.targets[0].model == "fixed_pixel"
     assert config.targets[0].x == 15.5
     assert config.targets[0].y == 15.5
+
+
+def test_prepare_config_reports_missing_spice_kernels_in_chinese(tmp_path: Path):
+    meta = tmp_path / "dart.tm"
+    meta.write_text(
+        """KPL/MK
+\\begindata
+KERNELS_TO_LOAD = ( 'spk/missing.bsp' )
+\\begintext
+""",
+        encoding="ascii",
+    )
+
+    with pytest.raises(DartSimError, match=r"SPICE-E002.*缺失") as caught:
+        prepare_config(
+            {
+                "input_mode": "spice",
+                "spice": {
+                    "meta_kernel": str(meta),
+                    "epoch_utc": "2022-09-26T23:14:00",
+                },
+                "targets": [
+                    {
+                        "name": "DID",
+                        "model": "spice",
+                        "target": "920065803",
+                    }
+                ],
+            }
+        )
+
+    assert str((tmp_path / "spk" / "missing.bsp").resolve()) in str(caught.value)

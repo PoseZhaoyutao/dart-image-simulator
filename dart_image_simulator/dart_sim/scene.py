@@ -11,6 +11,7 @@ import numpy as np
 
 from .catalogs import load_pixel_catalog, random_pixel_catalog
 from .config import load_config
+from .errors import DartSimError
 from .geometry import CameraProjection, project_los
 from .input_modes import load_template_metadata
 from .models import SimulationConfig
@@ -112,9 +113,26 @@ def _resolve_spice(
         raise ValueError("SPICE targets require spice.meta_kernel")
     meta_kernel = Path(meta_value)
     preflight = parse_meta_kernel_paths(meta_kernel)
+    if preflight.parse_errors:
+        raise DartSimError(
+            code="SPICE-E003",
+            message_zh="无法解析 SPICE meta-kernel",
+            context={
+                "Meta-kernel": str(meta_kernel),
+                "错误": "；".join(preflight.parse_errors),
+            },
+            suggestion_zh="检查 PATH_SYMBOLS、PATH_VALUES 和 KERNELS_TO_LOAD。",
+        )
     if preflight.missing:
-        missing = "\n".join(str(path) for path in preflight.missing)
-        raise FileNotFoundError(f"SPICE preflight found missing kernels:\n{missing}")
+        raise DartSimError(
+            code="SPICE-E002",
+            message_zh="SPICE meta-kernel 引用了缺失文件",
+            context={
+                "Meta-kernel": str(meta_kernel),
+                "缺失文件": "\n".join(str(path) for path in preflight.missing),
+            },
+            suggestion_zh="补齐任务核目录后重新运行预检。",
+        )
     provider = SpicePyProvider([meta_kernel])
     try:
         epoch = values.get("epoch_utc")

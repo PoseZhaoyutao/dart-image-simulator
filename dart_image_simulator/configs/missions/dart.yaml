@@ -1,0 +1,17 @@
+mission: dart
+project_root: ../../..
+capabilities:
+  simulation: true
+  spice: true
+  real_raw: true
+spice:
+  meta_kernel: ${PROJECT_ROOT}/output/spice_kernels/dart_v04.tm
+  observer: "-135"
+  camera_frame: DART_DRACO
+  inertial_frame: J2000
+  aberration: LT+S
+  attitude_source: ck
+  phase_law: lambert
+raw:
+  format: dart_draco
+  orientation: detector_native

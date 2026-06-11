@@ -1,0 +1,17 @@
+instrument: draco
+camera:
+  width: 1024
+  height: 1024
+  pixel_pitch_um: 13.0
+optics:
+  focal_length_m: 2.6283343
+  aperture_m: 0.20828
+  throughput: 0.5
+  quantum_efficiency: 0.5
+  zero_mag_photon_flux_m2_s: 8.8e9
+detector:
+  gain_e_per_dn: 15.0
+  read_noise_e: 5.0
+  dark_current_e_per_s: 0.02
+  saturation_dn: 4095.0
+  adc_bits: 12

@@ -16,6 +16,7 @@ from .models import (
     OpticsConfig,
     PSFConfig,
     SimulationConfig,
+    TaskCapabilities,
     TargetConfig,
 )
 from .paths import ConfigInput, ConfigSource
@@ -264,4 +265,9 @@ def load_config(source: ConfigInput) -> SimulationConfig:
         exposure=_exposure_config(data),
         targets=tuple(_target_config(target) for target in targets_raw),
         seed=data.get("seed"),
+        mission=str(data.get("mission", "custom")),
+        instrument=str(data.get("instrument", "custom")),
+        capabilities=TaskCapabilities(
+            **_mapping(data.get("capabilities"), "capabilities")
+        ),
     )

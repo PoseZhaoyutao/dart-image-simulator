@@ -10,6 +10,7 @@ from typing import Any, TypeAlias
 
 import yaml
 
+from .errors import DartSimError
 from .models import SimulationConfig
 
 
@@ -93,9 +94,11 @@ def resolve_config_path(
     text = str(value)
     if _PROJECT_ROOT_TOKEN in text:
         if project_root is None:
-            raise ValueError(
-                f"{field_name} uses {_PROJECT_ROOT_TOKEN}, but project_root "
-                "is not explicitly configured"
+            raise DartSimError(
+                code="CFG-E003",
+                message_zh="路径使用了 PROJECT_ROOT，但未声明 project_root",
+                context={"字段": field_name, "配置值": text},
+                suggestion_zh="在声明该路径的配置文件中设置 project_root。",
             )
         text = text.replace(_PROJECT_ROOT_TOKEN, str(project_root))
 
@@ -103,10 +106,15 @@ def resolve_config_path(
     if path.is_absolute():
         return path.resolve()
     if source.base_dir is None:
-        raise ValueError(
-            f"{field_name} uses relative path {text!r} from "
-            f"{source.source_name}; provide base_dir or wrap the mapping in "
-            "ConfigSource"
+        raise DartSimError(
+            code="CFG-E002",
+            message_zh="内存配置中的相对路径缺少解析基准",
+            context={
+                "字段": field_name,
+                "配置值": text,
+                "配置来源": source.source_name,
+            },
+            suggestion_zh="提供 base_dir，或使用 ConfigSource 包装该配置。",
         )
     return (source.base_dir / path).resolve()
 

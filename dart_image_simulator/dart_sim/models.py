@@ -154,6 +154,13 @@ class ExposureConfig:
 
 
 @dataclass(frozen=True)
+class TaskCapabilities:
+    simulation: bool = True
+    spice: bool = False
+    real_raw: bool = False
+
+
+@dataclass(frozen=True)
 class TargetConfig:
     name: str
     model: str
@@ -229,6 +236,9 @@ class SimulationConfig:
     exposure: ExposureConfig = field(default_factory=ExposureConfig)
     targets: tuple[TargetConfig, ...] = ()
     seed: int | None = None
+    mission: str = "custom"
+    instrument: str = "custom"
+    capabilities: TaskCapabilities = field(default_factory=TaskCapabilities)
 
     def __post_init__(self) -> None:
         names: set[str] = set()

@@ -1,0 +1,17 @@
+mission_config: ../missions/dart.yaml
+instrument_config: ../instruments/draco.yaml
+input_mode: direct
+dimensions: [256, 256]
+seed: 20260611
+exposure_ms: 5
+targets:
+  - name: didymos_manual
+    model: fixed_pixel
+    x: 128.25
+    y: 130.75
+    apparent_magnitude: 6.5
+  - name: companion_manual
+    model: fixed_pixel
+    x: 150.5
+    y: 118.25
+    apparent_magnitude: 9.0

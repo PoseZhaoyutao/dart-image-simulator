@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from dart_sim import ConfigSource, prepare_config
+from dart_sim.errors import DartSimError
 from dart_sim.paths import normalize_config_paths, read_config_source
 
 
@@ -15,10 +16,7 @@ def test_config_source_is_frozen(tmp_path: Path):
 
 
 def test_mapping_relative_path_requires_base_dir():
-    with pytest.raises(
-        ValueError,
-        match=r"catalog\.path.*base_dir.*ConfigSource",
-    ):
+    with pytest.raises(DartSimError, match=r"CFG-E002.*相对路径") as caught:
         prepare_config(
             {
                 "catalog": {
@@ -27,6 +25,8 @@ def test_mapping_relative_path_requires_base_dir():
                 }
             }
         )
+    assert caught.value.context["字段"] == "catalog.path"
+    assert "base_dir" in caught.value.suggestion_zh
 
 
 def test_mapping_with_explicit_base_dir_resolves_all_path_fields(tmp_path: Path):
@@ -130,7 +130,7 @@ catalog:
 
 
 def test_project_root_placeholder_requires_explicit_project_root(tmp_path: Path):
-    with pytest.raises(ValueError, match=r"PROJECT_ROOT.*project_root"):
+    with pytest.raises(DartSimError, match=r"CFG-E003.*PROJECT_ROOT"):
         prepare_config(
             {
                 "catalog": {

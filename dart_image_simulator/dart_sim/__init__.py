@@ -11,6 +11,7 @@ from .models import (
     OpticsConfig,
     PSFConfig,
     SimulationConfig,
+    TaskCapabilities,
     TargetConfig,
 )
 
@@ -22,6 +23,7 @@ __all__ = [
     "OpticsConfig",
     "PSFConfig",
     "SimulationConfig",
+    "TaskCapabilities",
     "TargetConfig",
     "load_config",
     "prepare_config",

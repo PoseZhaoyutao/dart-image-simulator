@@ -42,3 +42,23 @@ def test_all_psf_models_are_finite_and_flux_normalized(model, extra):
 def test_psf_rejects_negative_flux():
     with pytest.raises(ValueError, match="flux"):
         render_psf((16, 16), (8, 8), -1.0, PSFConfig())
+
+
+def test_render_psf_supports_measured_kernel(tmp_path):
+    path = tmp_path / "kernel.npy"
+    np.save(path, np.array([[0.0, 1.0, 0.0], [1.0, 4.0, 1.0], [0.0, 1.0, 0.0]]))
+
+    image = render_psf(
+        (32, 32),
+        (15.5, 16.5),
+        200.0,
+        PSFConfig(
+            model="measured",
+            measured_path=str(path),
+            measured_origin_x=1.0,
+            measured_origin_y=1.0,
+        ),
+    )
+
+    assert image.sum() == pytest.approx(200.0)
+    assert np.all(image >= 0)

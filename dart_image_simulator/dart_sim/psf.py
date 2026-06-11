@@ -9,6 +9,7 @@ from scipy.ndimage import shift
 from scipy.special import erf, j1
 
 from .models import PSFConfig
+from .measured_psf import load_measured_psf, render_measured_psf
 
 
 def _normalize(image: np.ndarray, total_flux: float) -> np.ndarray:
@@ -67,6 +68,21 @@ def render_psf(
         raise ValueError("shape must contain positive height and width")
     if total_flux == 0:
         return np.zeros(shape, dtype=np.float64)
+    if config.model == "measured":
+        model = load_measured_psf(
+            config.measured_path,
+            origin_xy=(
+                None
+                if config.measured_origin_x is None
+                or config.measured_origin_y is None
+                else (config.measured_origin_x, config.measured_origin_y)
+            ),
+            source_pixel_scale=config.measured_source_pixel_scale,
+            target_pixel_scale=config.measured_target_pixel_scale,
+            interpolation=config.measured_interpolation,
+            negative_policy=config.measured_negative_policy,
+        )
+        return render_measured_psf(shape, center_xy, total_flux, model)
     if config.model == "gaussian_integrated":
         profile = _integrated_gaussian(shape, center_xy, config.sigma_px)
     elif config.model == "motion":

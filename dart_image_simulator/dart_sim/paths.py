@@ -18,6 +18,7 @@ _PATH_FIELDS = (
     ("template", "path"),
     ("catalog", "path"),
     ("spice", "meta_kernel"),
+    ("psf", "measured_path"),
 )
 _PROJECT_ROOT_TOKEN = "${PROJECT_ROOT}"
 

@@ -13,6 +13,7 @@ PSF_MODELS = frozenset(
         "moffat",
         "airy",
         "motion",
+        "measured",
     }
 )
 TARGET_MODELS = frozenset(
@@ -125,6 +126,13 @@ class PSFConfig:
     motion_dx_px: float = 0.0
     motion_dy_px: float = 0.0
     motion_steps: int = 17
+    measured_path: str | None = None
+    measured_origin_x: float | None = None
+    measured_origin_y: float | None = None
+    measured_source_pixel_scale: float = 1.0
+    measured_target_pixel_scale: float = 1.0
+    measured_interpolation: str = "linear"
+    measured_negative_policy: str = "clip"
 
     def __post_init__(self) -> None:
         if self.model not in PSF_MODELS:
@@ -145,6 +153,20 @@ class PSFConfig:
             raise ValueError("PSF motion must be finite")
         if isinstance(self.motion_steps, bool) or int(self.motion_steps) < 2:
             raise ValueError("PSF motion_steps must be at least 2")
+        if self.model == "measured" and not self.measured_path:
+            raise ValueError("measured PSF requires measured_path")
+        if self.measured_interpolation not in {"nearest", "linear", "cubic"}:
+            raise ValueError("unsupported measured PSF interpolation")
+        if self.measured_negative_policy not in {"clip", "error"}:
+            raise ValueError("unsupported measured PSF negative policy")
+        _positive_finite(
+            float(self.measured_source_pixel_scale),
+            "PSF measured_source_pixel_scale",
+        )
+        _positive_finite(
+            float(self.measured_target_pixel_scale),
+            "PSF measured_target_pixel_scale",
+        )
 
 
 @dataclass(frozen=True)

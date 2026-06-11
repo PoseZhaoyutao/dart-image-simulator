@@ -504,6 +504,13 @@ class Simulator:
 
     def run(self) -> SimulationResult:
         cfg = self.config
+        if cfg.timeline.integration_samples > 1 and any(
+            (target.psf or cfg.psf).model == "motion"
+            for target in cfg.targets
+        ):
+            raise ValueError(
+                "motion PSF and sampled exposure integration would double-count motion"
+            )
         timeline = build_timeline(cfg.exposure, cfg.timeline)
         provider, owned = self._provider()
         frames = []

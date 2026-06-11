@@ -212,3 +212,31 @@ def test_fail_frame_respects_batch_frame_policy(frame_policy, raises):
         assert len(result.frames) == 2
         assert all(not frame.valid for frame in result.frames)
         assert all("coverage gap" in frame.errors[0] for frame in result.frames)
+
+
+def test_motion_kernel_cannot_be_combined_with_sampled_exposure_motion():
+    config = load_config(
+        {
+            "dimensions": [32, 32],
+            "exposure_ms": 100,
+            "timeline": {"integration_samples": 3},
+            "psf": {
+                "model": "motion",
+                "sigma_px": 1.0,
+                "motion_dx_px": 2.0,
+            },
+            "targets": [
+                {
+                    "name": "moving",
+                    "model": "fixed_pixel",
+                    "x": 16,
+                    "y": 16,
+                    "velocity_x_px_s": 2.0,
+                    "signal_electrons": 100,
+                }
+            ],
+        }
+    )
+
+    with pytest.raises(ValueError, match="double-count"):
+        Simulator(config).run()

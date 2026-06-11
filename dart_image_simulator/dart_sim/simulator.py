@@ -11,16 +11,30 @@ from .detector import apply_detector
 from .models import SimulationConfig, TargetConfig
 from .photometry import electrons_from_magnitude
 from .psf import render_psf
+from .snr import snr_budget
 
 
 @dataclass(frozen=True)
 class TargetTruth:
     name: str
     kind: str
+    catalog_id: str
+    ra_deg: float | None
+    dec_deg: float | None
+    epoch_utc: str | None
+    source_magnitude: float | None
+    converted_magnitude: float | None
     x: float
     y: float
     total_electrons: float
+    expected_electrons: float
     in_frame: bool
+    in_fov: bool
+    snr: float | None
+    snr_valid: bool
+    detectable: bool
+    rendered: bool
+    rejection_reason: str
     saturated: bool
     nearest_separation_px: float
     blended: bool
@@ -99,7 +113,12 @@ class Simulator:
                 x, y = position
                 flux = _flux(target, exposure, cfg)
                 psf = _effective_psf(target, cfg)
-                scene += render_psf(shape, (x, y), flux, psf)
+                budget = snr_budget(
+                    flux,
+                    exposure,
+                    cfg.detector,
+                    cfg.observability,
+                )
                 separations = [
                     math.hypot(x - other[0], y - other[1])
                     for idx, other in enumerate(positions)
@@ -108,18 +127,44 @@ class Simulator:
                 nearest = min(separations, default=float("inf"))
                 overlap_limit = 4.0 * psf.sigma_px
                 in_frame = 0 <= x < shape[1] and 0 <= y < shape[0]
+                detectable = budget.detectable
+                rendered = target.kind != "star" or (in_frame and detectable)
+                if rendered:
+                    scene += render_psf(shape, (x, y), flux, psf)
+                rejection_reason = ""
+                if target.kind == "star":
+                    if not in_frame:
+                        rejection_reason = "outside_fov"
+                    elif not detectable:
+                        rejection_reason = "below_snr_threshold"
                 truths.append(
                     TargetTruth(
                         name=target.name,
                         kind=target.kind,
+                        catalog_id=target.catalog_id or (
+                            target.name if target.kind == "star" else ""
+                        ),
+                        ra_deg=target.ra_deg,
+                        dec_deg=target.dec_deg,
+                        epoch_utc=target.epoch_utc,
+                        source_magnitude=target.source_magnitude,
+                        converted_magnitude=(
+                            target.converted_magnitude
+                            if target.converted_magnitude is not None
+                            else target.apparent_magnitude
+                        ),
                         x=x,
                         y=y,
                         total_electrons=flux,
+                        expected_electrons=flux,
                         in_frame=in_frame,
-                        saturated=(
-                            flux / cfg.detector.gain_e_per_dn
-                            >= cfg.detector.saturation_dn
-                        ),
+                        in_fov=in_frame,
+                        snr=budget.snr,
+                        snr_valid=budget.snr_valid,
+                        detectable=detectable,
+                        rendered=rendered,
+                        rejection_reason=rejection_reason,
+                        saturated=budget.saturated,
                         nearest_separation_px=nearest,
                         blended=nearest <= overlap_limit,
                         blend_group=1 if nearest <= overlap_limit else target_index + 1,

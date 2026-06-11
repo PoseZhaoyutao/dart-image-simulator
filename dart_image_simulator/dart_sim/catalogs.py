@@ -29,6 +29,12 @@ def projected_rows_to_pixel_catalog(rows: list[dict]) -> list[dict]:
                     if row.get("converted_magnitude") is not None
                     else None
                 ),
+                "catalog_id": str(row["catalog_id"]),
+                "ra_deg": row.get("ra_deg"),
+                "dec_deg": row.get("dec_deg"),
+                "epoch_utc": row.get("epoch_utc"),
+                "source_magnitude": row.get("source_magnitude"),
+                "converted_magnitude": row.get("converted_magnitude"),
             }
         )
     return stars

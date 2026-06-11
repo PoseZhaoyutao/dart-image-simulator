@@ -57,6 +57,14 @@ class OpticsConfig:
     zero_mag_photon_flux_m2_s: float = 8.8e9
 
     def __post_init__(self) -> None:
+        for name in (
+            "focal_length_m",
+            "aperture_m",
+            "throughput",
+            "quantum_efficiency",
+            "zero_mag_photon_flux_m2_s",
+        ):
+            object.__setattr__(self, name, float(getattr(self, name)))
         _positive_finite(float(self.focal_length_m), "optics focal_length_m")
         _positive_finite(float(self.aperture_m), "optics aperture_m")
         if not math.isfinite(self.throughput) or not 0 < self.throughput <= 1:
@@ -229,6 +237,12 @@ class TargetConfig:
     signal_electrons: float | None = None
     signal_electrons_per_s: float | None = None
     apparent_magnitude: float | None = None
+    catalog_id: str | None = None
+    ra_deg: float | None = None
+    dec_deg: float | None = None
+    epoch_utc: str | None = None
+    source_magnitude: float | None = None
+    converted_magnitude: float | None = None
     radius_km: float | None = None
     albedo: float = 0.15
     visibility_start: int | None = None
@@ -277,6 +291,14 @@ class TargetConfig:
         ):
             if value is not None and (not math.isfinite(value) or value < 0):
                 raise ValueError(f"target {name} must be non-negative and finite")
+        for name, value in (
+            ("ra_deg", self.ra_deg),
+            ("dec_deg", self.dec_deg),
+            ("source_magnitude", self.source_magnitude),
+            ("converted_magnitude", self.converted_magnitude),
+        ):
+            if value is not None and not math.isfinite(value):
+                raise ValueError(f"target {name} must be finite")
         if not math.isfinite(self.albedo) or not 0 <= self.albedo <= 1:
             raise ValueError("target albedo must be in [0, 1]")
 

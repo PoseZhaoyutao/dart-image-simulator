@@ -237,6 +237,24 @@ def _target_config(raw: Any) -> TargetConfig:
             if values.get("apparent_magnitude") is not None
             else None
         ),
+        catalog_id=values.get("catalog_id"),
+        ra_deg=(
+            float(values["ra_deg"]) if values.get("ra_deg") is not None else None
+        ),
+        dec_deg=(
+            float(values["dec_deg"]) if values.get("dec_deg") is not None else None
+        ),
+        epoch_utc=values.get("epoch_utc"),
+        source_magnitude=(
+            float(values["source_magnitude"])
+            if values.get("source_magnitude") is not None
+            else None
+        ),
+        converted_magnitude=(
+            float(values["converted_magnitude"])
+            if values.get("converted_magnitude") is not None
+            else None
+        ),
         radius_km=(
             float(values["radius_km"]) if values.get("radius_km") is not None else None
         ),

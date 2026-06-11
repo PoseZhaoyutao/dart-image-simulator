@@ -9,9 +9,34 @@ from pathlib import Path
 
 import numpy as np
 from astropy.io import fits
+from astropy.table import Table
 from PIL import Image
 
 from .simulator import SimulationResult
+
+
+_OPTIONAL_FLOAT_FIELDS = {
+    "ra_deg",
+    "dec_deg",
+    "source_magnitude",
+    "converted_magnitude",
+    "snr",
+}
+_OPTIONAL_TEXT_FIELDS = {"epoch_utc"}
+
+
+def _fits_truth_rows(rows: list[dict]) -> list[dict]:
+    normalized = []
+    for row in rows:
+        item = dict(row)
+        for key in _OPTIONAL_FLOAT_FIELDS:
+            if item.get(key) is None:
+                item[key] = float("nan")
+        for key in _OPTIONAL_TEXT_FIELDS:
+            if item.get(key) is None:
+                item[key] = ""
+        normalized.append(item)
+    return normalized
 
 
 def _display(array: np.ndarray, bits: int) -> np.ndarray:
@@ -70,6 +95,20 @@ def write_run(result: SimulationResult, output_dir: str | Path) -> dict:
             writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
+    targets_fits_path = truth_dir / "targets.fits"
+    stars_fits_path = truth_dir / "stars.fits"
+    for path, rows, extension_name in (
+        (targets_fits_path, target_rows, "TARGETTRUTH"),
+        (stars_fits_path, star_rows, "STARTRUTH"),
+    ):
+        if rows:
+            table = Table(rows=_fits_truth_rows(rows))
+            table.meta["EXTNAME"] = extension_name
+            table.write(path, format="fits", overwrite=True)
+        else:
+            fits.HDUList(
+                [fits.PrimaryHDU(), fits.BinTableHDU(name=extension_name)]
+            ).writeto(path, overwrite=True)
     summary = {
         "frame_count": len(result.frames),
         "target_rows": len(target_rows),
@@ -84,5 +123,7 @@ def write_run(result: SimulationResult, output_dir: str | Path) -> dict:
         "tiff": tiff_paths,
         "targets": targets_path,
         "stars": stars_path,
+        "targets_fits": targets_fits_path,
+        "stars_fits": stars_fits_path,
         "summary": summary_path,
     }

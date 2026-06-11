@@ -128,3 +128,4 @@ def test_repository_dart_scene_resolves_workspace_meta_kernel():
     assert config.mission == "dart"
     assert config.instrument == "draco"
     assert config.capabilities == TaskCapabilities(True, True, True)
+    assert (config.camera.height, config.camera.width) == (256, 256)

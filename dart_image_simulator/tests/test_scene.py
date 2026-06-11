@@ -5,6 +5,7 @@ from astropy.io import fits
 import pytest
 
 from dart_sim.errors import DartSimError
+from dart_sim.spice_backend import KernelPreflight
 from dart_sim.scene import prepare_config
 
 
@@ -120,3 +121,42 @@ KERNELS_TO_LOAD = ( 'spk/missing.bsp' )
         )
 
     assert str((tmp_path / "spk" / "missing.bsp").resolve()) in str(caught.value)
+
+
+def test_prepare_config_preserves_spice_targets_for_timeline_resolution(
+    tmp_path: Path, monkeypatch
+):
+    meta = tmp_path / "dart.tm"
+    meta.write_text("KPL/MK", encoding="ascii")
+    monkeypatch.setattr(
+        "dart_sim.scene.parse_meta_kernel_paths",
+        lambda path: KernelPreflight(
+            meta_kernel=meta,
+            resolved=(),
+            missing=(),
+            sha256={},
+            parse_errors=(),
+            kernel_types={},
+        ),
+    )
+
+    config = prepare_config(
+        {
+            "input_mode": "spice",
+            "spice": {
+                "meta_kernel": str(meta),
+                "epoch_utc": "2022-09-26T23:14:00Z",
+            },
+            "targets": [
+                {
+                    "name": "DID",
+                    "model": "spice",
+                    "target": "920065803",
+                    "signal_electrons": 100,
+                }
+            ],
+        }
+    )
+
+    assert config.targets[0].model == "spice"
+    assert config.timeline.start_epoch_utc == "2022-09-26T23:14:00Z"

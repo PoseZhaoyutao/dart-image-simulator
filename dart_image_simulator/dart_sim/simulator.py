@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 import math
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from .detector import apply_detector
+from .geometry import CameraProjection, project_los
 from .models import SimulationConfig, TargetConfig
-from .photometry import electrons_from_magnitude
+from .photometry import AU_KM, apparent_magnitude_reflected, electrons_from_magnitude
 from .psf import render_psf
 from .snr import snr_budget
+from .spice_backend import SpicePyProvider
+from .timeline import FrameTiming, build_timeline
 
 
 @dataclass(frozen=True)
@@ -39,6 +45,8 @@ class TargetTruth:
     nearest_separation_px: float
     blended: bool
     blend_group: int
+    psf_model: str
+    valid: bool = True
 
 
 @dataclass(frozen=True)
@@ -47,6 +55,11 @@ class SimulatedFrame:
     exposure_s: float
     image: np.ndarray
     targets: tuple[TargetTruth, ...]
+    start_utc: datetime | None = None
+    midpoint_utc: datetime | None = None
+    end_utc: datetime | None = None
+    valid: bool = True
+    errors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -55,31 +68,47 @@ class SimulationResult:
     frames: tuple[SimulatedFrame, ...]
 
 
-def _target_xy(target: TargetConfig, frame_index: int) -> tuple[float, float] | None:
-    if target.model == "fixed_pixel":
-        return float(target.x), float(target.y)
-    if target.model == "pixel_trajectory":
-        points = {int(point[0]): (point[1], point[2]) for point in target.trajectory or ()}
-        return points.get(frame_index)
-    return None
+class FrameSimulationError(RuntimeError):
+    pass
 
 
-def _flux(target: TargetConfig, exposure: float, config: SimulationConfig) -> float:
-    if target.signal_electrons is not None:
-        return target.signal_electrons
-    if target.signal_electrons_per_s is not None:
-        return target.signal_electrons_per_s * exposure
-    if target.apparent_magnitude is not None:
-        o = config.optics
-        return electrons_from_magnitude(
-            target.apparent_magnitude,
-            exposure,
-            o.aperture_m,
-            o.throughput,
-            o.quantum_efficiency,
-            o.zero_mag_photon_flux_m2_s,
-        )
-    return 1000.0 * exposure
+def _parse_epoch(value: str | None, fallback: datetime) -> datetime:
+    if value is None:
+        return fallback
+    text = value.replace("Z", "+00:00")
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _projection(config: SimulationConfig) -> CameraProjection:
+    pitch = config.camera.pixel_pitch_um * 1e-6
+    return CameraProjection(
+        focal_length_m=config.optics.focal_length_m,
+        pixel_pitch_x_m=pitch,
+        pixel_pitch_y_m=pitch,
+        principal_x=(
+            config.camera.principal_x
+            if config.camera.principal_x is not None
+            else (config.camera.width - 1) / 2
+        ),
+        principal_y=(
+            config.camera.principal_y
+            if config.camera.principal_y is not None
+            else (config.camera.height - 1) / 2
+        ),
+    )
+
+
+def _radec_unit(ra_deg: float, dec_deg: float) -> np.ndarray:
+    ra = math.radians(ra_deg)
+    dec = math.radians(dec_deg)
+    cos_dec = math.cos(dec)
+    return np.array(
+        [cos_dec * math.cos(ra), cos_dec * math.sin(ra), math.sin(dec)],
+        dtype=float,
+    )
 
 
 def _effective_psf(target: TargetConfig, config: SimulationConfig):
@@ -95,86 +124,411 @@ def _effective_psf(target: TargetConfig, config: SimulationConfig):
     return replace(psf, sigma_px=scale_px)
 
 
+def _constant_frame_electrons(
+    target: TargetConfig,
+    exposure_s: float,
+    config: SimulationConfig,
+) -> float | None:
+    if target.signal_electrons is not None:
+        return target.signal_electrons
+    if target.signal_electrons_per_s is not None:
+        return target.signal_electrons_per_s * exposure_s
+    magnitude = (
+        target.converted_magnitude
+        if target.converted_magnitude is not None
+        else target.apparent_magnitude
+    )
+    if magnitude is None:
+        return None
+    optics = config.optics
+    return electrons_from_magnitude(
+        magnitude,
+        exposure_s,
+        optics.aperture_m,
+        optics.throughput,
+        optics.quantum_efficiency,
+        optics.zero_mag_photon_flux_m2_s,
+    )
+
+
 class Simulator:
-    def __init__(self, config: SimulationConfig):
+    def __init__(self, config: SimulationConfig, *, geometry_provider=None):
         self.config = config
+        self.geometry_provider = geometry_provider
+
+    def _provider(self):
+        if self.geometry_provider is not None:
+            return self.geometry_provider, False
+        if not any(target.model == "spice" for target in self.config.targets):
+            return None, False
+        if not self.config.spice.meta_kernel:
+            raise ValueError("SPICE targets require spice.meta_kernel")
+        return SpicePyProvider([Path(self.config.spice.meta_kernel)]), True
+
+    def _transform(
+        self,
+        provider,
+        sample_time: datetime,
+        cache: dict[float, np.ndarray],
+    ) -> tuple[float, np.ndarray]:
+        if provider is None:
+            return sample_time.timestamp(), np.eye(3)
+        et = float(provider.to_et(sample_time))
+        if et not in cache:
+            cache[et] = np.asarray(
+                provider.transform(
+                    self.config.spice.camera_frame,
+                    self.config.spice.inertial_frame,
+                    et,
+                ),
+                dtype=float,
+            )
+        return et, cache[et]
+
+    def _sample_position(
+        self,
+        target: TargetConfig,
+        frame: FrameTiming,
+        sample_time: datetime,
+        provider,
+        transform_cache: dict[float, np.ndarray],
+    ) -> tuple[float, float, float | None]:
+        if target.model == "fixed_pixel":
+            reference = _parse_epoch(target.reference_epoch_utc, frame.start_utc)
+            elapsed = (sample_time - reference).total_seconds()
+            x = (
+                float(target.x)
+                + target.velocity_x_px_s * elapsed
+                + 0.5 * target.acceleration_x_px_s2 * elapsed**2
+            )
+            y = (
+                float(target.y)
+                + target.velocity_y_px_s * elapsed
+                + 0.5 * target.acceleration_y_px_s2 * elapsed**2
+            )
+            return x, y, None
+        if target.model == "pixel_trajectory":
+            points = {
+                int(point[0]): (float(point[1]), float(point[2]))
+                for point in target.trajectory or ()
+            }
+            if frame.index not in points:
+                raise ValueError(f"trajectory has no point for frame {frame.index}")
+            return (*points[frame.index], None)
+
+        et, transform = self._transform(provider, sample_time, transform_cache)
+        if target.model == "inertial_direction":
+            x, y = project_los(np.asarray(target.direction), transform, _projection(self.config))
+            return x, y, et
+        if target.model == "radec":
+            reference = _parse_epoch(target.reference_epoch_utc, frame.start_utc)
+            elapsed = (sample_time - reference).total_seconds()
+            ra_deg = (float(target.ra_deg) + target.ra_rate_deg_s * elapsed) % 360.0
+            dec_deg = float(target.dec_deg) + target.dec_rate_deg_s * elapsed
+            x, y = project_los(
+                _radec_unit(ra_deg, dec_deg),
+                transform,
+                _projection(self.config),
+            )
+            return x, y, et
+        if provider is None:
+            raise ValueError("SPICE target requires a geometry provider")
+        state = np.asarray(
+            provider.state(
+                target.spice_target,
+                et,
+                self.config.spice.inertial_frame,
+                self.config.spice.aberration,
+                self.config.spice.observer,
+            ),
+            dtype=float,
+        )
+        position = state[:3]
+        unit = position / np.linalg.norm(position)
+        x, y = project_los(unit, transform, _projection(self.config))
+        return x, y, et
+
+    def _reflected_electrons(
+        self,
+        target: TargetConfig,
+        exposure_s: float,
+        provider,
+        et: float,
+    ) -> float:
+        target_state = np.asarray(
+            provider.state(
+                target.spice_target,
+                et,
+                self.config.spice.inertial_frame,
+                self.config.spice.aberration,
+                self.config.spice.observer,
+            ),
+            dtype=float,
+        )
+        sun_state = np.asarray(
+            provider.state(
+                "SUN",
+                et,
+                self.config.spice.inertial_frame,
+                self.config.spice.aberration,
+                target.spice_target,
+            ),
+            dtype=float,
+        )
+        target_to_sun = sun_state[:3]
+        target_to_observer = -target_state[:3]
+        cosine = float(
+            np.dot(target_to_sun, target_to_observer)
+            / np.linalg.norm(target_to_sun)
+            / np.linalg.norm(target_to_observer)
+        )
+        magnitude = apparent_magnitude_reflected(
+            sun_magnitude=self.config.spice.sun_magnitude,
+            albedo=target.albedo,
+            radius_km=float(target.radius_km),
+            heliocentric_au=float(np.linalg.norm(target_to_sun) / AU_KM),
+            observer_distance_km=float(np.linalg.norm(target_state[:3])),
+            phase_angle_rad=float(np.arccos(np.clip(cosine, -1.0, 1.0))),
+            phase_law=self.config.spice.phase_law,
+        )
+        optics = self.config.optics
+        return electrons_from_magnitude(
+            magnitude,
+            exposure_s,
+            optics.aperture_m,
+            optics.throughput,
+            optics.quantum_efficiency,
+            optics.zero_mag_photon_flux_m2_s,
+        )
+
+    def _invalid_truth(self, target: TargetConfig, message: str) -> TargetTruth:
+        return TargetTruth(
+            name=target.name,
+            kind=target.kind,
+            catalog_id=target.catalog_id or "",
+            ra_deg=target.ra_deg,
+            dec_deg=target.dec_deg,
+            epoch_utc=target.epoch_utc,
+            source_magnitude=target.source_magnitude,
+            converted_magnitude=target.converted_magnitude,
+            x=float("nan"),
+            y=float("nan"),
+            total_electrons=0.0,
+            expected_electrons=0.0,
+            in_frame=False,
+            in_fov=False,
+            snr=None,
+            snr_valid=False,
+            detectable=False,
+            rendered=False,
+            rejection_reason=message,
+            saturated=False,
+            nearest_separation_px=float("inf"),
+            blended=False,
+            blend_group=0,
+            psf_model=(target.psf or self.config.psf).model,
+            valid=False,
+        )
+
+    def _run_frame(self, frame: FrameTiming, provider) -> SimulatedFrame:
+        cfg = self.config
+        shape = (cfg.camera.height, cfg.camera.width)
+        scene = np.zeros(shape, dtype=np.float64)
+        transform_cache: dict[float, np.ndarray] = {}
+        resolved: list[dict[str, Any]] = []
+        invalid_truths: list[TargetTruth] = []
+
+        for target in cfg.targets:
+            if target.visibility_start is not None and frame.index < target.visibility_start:
+                continue
+            if target.visibility_end is not None and frame.index > target.visibility_end:
+                continue
+            try:
+                positions = []
+                contributions = []
+                constant_electrons = _constant_frame_electrons(
+                    target,
+                    frame.exposure_s,
+                    cfg,
+                )
+                for sample_time, weight in zip(frame.sample_times, frame.weights):
+                    x, y, et = self._sample_position(
+                        target,
+                        frame,
+                        sample_time,
+                        provider,
+                        transform_cache,
+                    )
+                    positions.append((x, y))
+                    if constant_electrons is not None:
+                        sample_electrons = constant_electrons
+                    elif (
+                        target.model == "spice"
+                        and target.radius_km is not None
+                        and provider is not None
+                        and et is not None
+                    ):
+                        sample_electrons = self._reflected_electrons(
+                            target,
+                            frame.exposure_s,
+                            provider,
+                            et,
+                        )
+                    else:
+                        sample_electrons = 1000.0 * frame.exposure_s
+                    contributions.append(sample_electrons * weight)
+            except Exception as error:
+                if target.on_error == "skip_target":
+                    continue
+                if target.on_error == "mark_invalid":
+                    invalid_truths.append(self._invalid_truth(target, str(error)))
+                    continue
+                if target.on_error == "fail_frame":
+                    raise FrameSimulationError(
+                        f"{target.name}: {error}"
+                    ) from error
+                raise
+
+            midpoint_index = min(
+                range(len(frame.sample_times)),
+                key=lambda index: abs(
+                    (frame.sample_times[index] - frame.midpoint_utc).total_seconds()
+                ),
+            )
+            truth_x, truth_y = positions[midpoint_index]
+            total_electrons = float(sum(contributions))
+            budget = snr_budget(
+                total_electrons,
+                frame.exposure_s,
+                cfg.detector,
+                cfg.observability,
+            )
+            in_frame = 0 <= truth_x < shape[1] and 0 <= truth_y < shape[0]
+            rendered = target.kind != "star" or (in_frame and budget.detectable)
+            reason = ""
+            if target.kind == "star" and not in_frame:
+                reason = "outside_fov"
+            elif target.kind == "star" and not budget.detectable:
+                reason = "below_snr_threshold"
+            resolved.append(
+                {
+                    "target": target,
+                    "positions": positions,
+                    "contributions": contributions,
+                    "x": truth_x,
+                    "y": truth_y,
+                    "total_electrons": total_electrons,
+                    "budget": budget,
+                    "in_frame": in_frame,
+                    "rendered": rendered,
+                    "reason": reason,
+                    "psf": _effective_psf(target, cfg),
+                }
+            )
+
+        positions = [(entry["x"], entry["y"]) for entry in resolved]
+        truths = []
+        for target_index, entry in enumerate(resolved):
+            target = entry["target"]
+            psf = entry["psf"]
+            if entry["rendered"]:
+                for position, electrons in zip(
+                    entry["positions"],
+                    entry["contributions"],
+                ):
+                    scene += render_psf(shape, position, electrons, psf)
+            separations = [
+                math.hypot(entry["x"] - other[0], entry["y"] - other[1])
+                for index, other in enumerate(positions)
+                if index != target_index
+            ]
+            nearest = min(separations, default=float("inf"))
+            overlap_limit = 4.0 * psf.sigma_px
+            budget = entry["budget"]
+            truths.append(
+                TargetTruth(
+                    name=target.name,
+                    kind=target.kind,
+                    catalog_id=target.catalog_id
+                    or (target.name if target.kind == "star" else ""),
+                    ra_deg=target.ra_deg,
+                    dec_deg=target.dec_deg,
+                    epoch_utc=target.epoch_utc
+                    or frame.midpoint_utc.isoformat().replace("+00:00", "Z"),
+                    source_magnitude=target.source_magnitude,
+                    converted_magnitude=target.converted_magnitude
+                    if target.converted_magnitude is not None
+                    else target.apparent_magnitude,
+                    x=entry["x"],
+                    y=entry["y"],
+                    total_electrons=entry["total_electrons"],
+                    expected_electrons=entry["total_electrons"],
+                    in_frame=entry["in_frame"],
+                    in_fov=entry["in_frame"],
+                    snr=budget.snr,
+                    snr_valid=budget.snr_valid,
+                    detectable=budget.detectable,
+                    rendered=entry["rendered"],
+                    rejection_reason=entry["reason"],
+                    saturated=budget.saturated,
+                    nearest_separation_px=nearest,
+                    blended=nearest <= overlap_limit,
+                    blend_group=(
+                        1 if nearest <= overlap_limit else target_index + 1
+                    ),
+                    psf_model=psf.model,
+                )
+            )
+        truths.extend(invalid_truths)
+        image = apply_detector(
+            scene,
+            frame.exposure_s,
+            cfg.detector,
+            seed=None if cfg.seed is None else cfg.seed + frame.index,
+        )
+        return SimulatedFrame(
+            index=frame.index,
+            exposure_s=frame.exposure_s,
+            image=image,
+            targets=tuple(truths),
+            start_utc=frame.start_utc,
+            midpoint_utc=frame.midpoint_utc,
+            end_utc=frame.end_utc,
+        )
 
     def run(self) -> SimulationResult:
         cfg = self.config
-        shape = (cfg.camera.height, cfg.camera.width)
+        timeline = build_timeline(cfg.exposure, cfg.timeline)
+        provider, owned = self._provider()
         frames = []
-        for frame_index, exposure in enumerate(cfg.exposure.seconds):
-            positions = [_target_xy(target, frame_index) for target in cfg.targets]
-            scene = np.zeros(shape, dtype=np.float64)
-            truths = []
-            for target_index, (target, position) in enumerate(zip(cfg.targets, positions)):
-                if position is None:
-                    continue
-                x, y = position
-                flux = _flux(target, exposure, cfg)
-                psf = _effective_psf(target, cfg)
-                budget = snr_budget(
-                    flux,
-                    exposure,
-                    cfg.detector,
-                    cfg.observability,
-                )
-                separations = [
-                    math.hypot(x - other[0], y - other[1])
-                    for idx, other in enumerate(positions)
-                    if idx != target_index and other is not None
-                ]
-                nearest = min(separations, default=float("inf"))
-                overlap_limit = 4.0 * psf.sigma_px
-                in_frame = 0 <= x < shape[1] and 0 <= y < shape[0]
-                detectable = budget.detectable
-                rendered = target.kind != "star" or (in_frame and detectable)
-                if rendered:
-                    scene += render_psf(shape, (x, y), flux, psf)
-                rejection_reason = ""
-                if target.kind == "star":
-                    if not in_frame:
-                        rejection_reason = "outside_fov"
-                    elif not detectable:
-                        rejection_reason = "below_snr_threshold"
-                truths.append(
-                    TargetTruth(
-                        name=target.name,
-                        kind=target.kind,
-                        catalog_id=target.catalog_id or (
-                            target.name if target.kind == "star" else ""
-                        ),
-                        ra_deg=target.ra_deg,
-                        dec_deg=target.dec_deg,
-                        epoch_utc=target.epoch_utc,
-                        source_magnitude=target.source_magnitude,
-                        converted_magnitude=(
-                            target.converted_magnitude
-                            if target.converted_magnitude is not None
-                            else target.apparent_magnitude
-                        ),
-                        x=x,
-                        y=y,
-                        total_electrons=flux,
-                        expected_electrons=flux,
-                        in_frame=in_frame,
-                        in_fov=in_frame,
-                        snr=budget.snr,
-                        snr_valid=budget.snr_valid,
-                        detectable=detectable,
-                        rendered=rendered,
-                        rejection_reason=rejection_reason,
-                        saturated=budget.saturated,
-                        nearest_separation_px=nearest,
-                        blended=nearest <= overlap_limit,
-                        blend_group=1 if nearest <= overlap_limit else target_index + 1,
+        try:
+            for frame in timeline.frames:
+                try:
+                    frames.append(self._run_frame(frame, provider))
+                except FrameSimulationError as error:
+                    if cfg.timeline.on_frame_error == "fail_run":
+                        raise
+                    shape = (cfg.camera.height, cfg.camera.width)
+                    image = apply_detector(
+                        np.zeros(shape, dtype=np.float64),
+                        frame.exposure_s,
+                        cfg.detector,
+                        seed=None if cfg.seed is None else cfg.seed + frame.index,
                     )
-                )
-            image = apply_detector(
-                scene,
-                exposure,
-                cfg.detector,
-                seed=None if cfg.seed is None else cfg.seed + frame_index,
-            )
-            frames.append(SimulatedFrame(frame_index, exposure, image, tuple(truths)))
+                    frames.append(
+                        SimulatedFrame(
+                            index=frame.index,
+                            exposure_s=frame.exposure_s,
+                            image=image,
+                            targets=(),
+                            start_utc=frame.start_utc,
+                            midpoint_utc=frame.midpoint_utc,
+                            end_utc=frame.end_utc,
+                            valid=False,
+                            errors=(str(error),),
+                        )
+                    )
+        finally:
+            if owned and provider is not None:
+                provider.close()
         return SimulationResult(cfg, tuple(frames))

@@ -17,6 +17,7 @@ from .models import (
     OpticsConfig,
     PSFConfig,
     SimulationConfig,
+    SpiceConfig,
     TaskCapabilities,
     TargetConfig,
     TimelineConfig,
@@ -58,16 +59,16 @@ def _camera_config(data: Mapping[str, Any]) -> CameraConfig:
     dimensions = data.get("dimensions", data.get("shape"))
     if dimensions is not None:
         if isinstance(dimensions, Mapping):
-            values.setdefault("width", dimensions.get("width"))
-            values.setdefault("height", dimensions.get("height"))
+            values["width"] = dimensions.get("width")
+            values["height"] = dimensions.get("height")
         elif (
             isinstance(dimensions, Sequence)
             and not isinstance(dimensions, (str, bytes))
             and len(dimensions) == 2
         ):
             height, width = dimensions
-            values.setdefault("width", width)
-            values.setdefault("height", height)
+            values["width"] = width
+            values["height"] = height
         else:
             raise TypeError("dimensions must be a (height, width) pair or mapping")
 
@@ -155,6 +156,14 @@ def _exposure_config(data: Mapping[str, Any]) -> ExposureConfig:
     if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
         return ExposureConfig(_positive_seconds(raw), mode="sequence")
     return ExposureConfig(_positive_seconds(raw))
+
+
+def _timeline_config(data: Mapping[str, Any]) -> TimelineConfig:
+    values = _mapping(data.get("timeline"), "timeline")
+    spice = _mapping(data.get("spice"), "spice")
+    if "start_epoch_utc" not in values and spice.get("epoch_utc"):
+        values["start_epoch_utc"] = spice["epoch_utc"]
+    return TimelineConfig(**values)
 
 
 def _trajectory(value: Any) -> tuple[tuple[float, float, float], ...]:
@@ -262,6 +271,14 @@ def _target_config(raw: Any) -> TargetConfig:
         albedo=float(values.get("albedo", 0.15)),
         visibility_start=values.get("visibility_start"),
         visibility_end=values.get("visibility_end"),
+        reference_epoch_utc=values.get("reference_epoch_utc"),
+        velocity_x_px_s=float(values.get("velocity_x_px_s", 0.0)),
+        velocity_y_px_s=float(values.get("velocity_y_px_s", 0.0)),
+        acceleration_x_px_s2=float(values.get("acceleration_x_px_s2", 0.0)),
+        acceleration_y_px_s2=float(values.get("acceleration_y_px_s2", 0.0)),
+        ra_rate_deg_s=float(values.get("ra_rate_deg_s", 0.0)),
+        dec_rate_deg_s=float(values.get("dec_rate_deg_s", 0.0)),
+        on_error=str(values.get("on_error", "fail_run")),
     )
 
 
@@ -283,7 +300,7 @@ def load_config(source: ConfigInput) -> SimulationConfig:
         detector=DetectorConfig(**_mapping(data.get("detector"), "detector")),
         psf=PSFConfig(**_mapping(data.get("psf"), "psf")),
         exposure=_exposure_config(data),
-        timeline=TimelineConfig(**_mapping(data.get("timeline"), "timeline")),
+        timeline=_timeline_config(data),
         observability=ObservabilityConfig(
             **_mapping(data.get("observability"), "observability")
         ),
@@ -294,4 +311,5 @@ def load_config(source: ConfigInput) -> SimulationConfig:
         capabilities=TaskCapabilities(
             **_mapping(data.get("capabilities"), "capabilities")
         ),
+        spice=SpiceConfig(**_mapping(data.get("spice"), "spice")),
     )

@@ -162,6 +162,10 @@ class SpicePyProvider:
             dtype=float,
         )
 
+    def to_et(self, utc):
+        text = utc.isoformat() if hasattr(utc, "isoformat") else str(utc)
+        return float(self.spice.str2et(text))
+
     def close(self):
         self.spice.kclear()
         for temporary in self._temporary_directories:

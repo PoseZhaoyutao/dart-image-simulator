@@ -16,7 +16,7 @@ PSF_MODELS = frozenset(
     }
 )
 TARGET_MODELS = frozenset(
-    {"fixed_pixel", "pixel_trajectory", "inertial_direction", "spice"}
+    {"fixed_pixel", "pixel_trajectory", "inertial_direction", "radec", "spice"}
 )
 SOURCE_KINDS = frozenset({"target", "star"})
 DETECTION_PRODUCTS = frozenset({"scene_float", "detector_float", "raw_dn"})
@@ -215,6 +215,19 @@ class TaskCapabilities:
 
 
 @dataclass(frozen=True)
+class SpiceConfig:
+    meta_kernel: str | None = None
+    epoch_utc: str | None = None
+    observer: str = "-135"
+    camera_frame: str = "DART_DRACO"
+    inertial_frame: str = "J2000"
+    aberration: str = "LT+S"
+    attitude_source: str = "ck"
+    phase_law: str = "lambert"
+    sun_magnitude: float = -26.74
+
+
+@dataclass(frozen=True)
 class ObservabilityConfig:
     detection_product: str = "detector_float"
     detection_threshold_snr: float = 5.0
@@ -291,6 +304,14 @@ class TargetConfig:
     albedo: float = 0.15
     visibility_start: int | None = None
     visibility_end: int | None = None
+    reference_epoch_utc: str | None = None
+    velocity_x_px_s: float = 0.0
+    velocity_y_px_s: float = 0.0
+    acceleration_x_px_s2: float = 0.0
+    acceleration_y_px_s2: float = 0.0
+    ra_rate_deg_s: float = 0.0
+    dec_rate_deg_s: float = 0.0
+    on_error: str = "fail_run"
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
@@ -326,6 +347,11 @@ class TargetConfig:
                 raise ValueError(
                     "inertial_direction target requires a finite nonzero three-vector"
                 )
+        elif self.model == "radec":
+            if self.ra_deg is None or self.dec_deg is None:
+                raise ValueError("radec target requires ra_deg and dec_deg")
+            if not 0 <= self.ra_deg < 360 or not -90 <= self.dec_deg <= 90:
+                raise ValueError("radec target coordinates are outside valid ranges")
         elif self.spice_target is None or self.spice_target == "":
             raise ValueError("spice target requires target")
         for name, value in (
@@ -343,6 +369,23 @@ class TargetConfig:
         ):
             if value is not None and not math.isfinite(value):
                 raise ValueError(f"target {name} must be finite")
+        for name, value in (
+            ("velocity_x_px_s", self.velocity_x_px_s),
+            ("velocity_y_px_s", self.velocity_y_px_s),
+            ("acceleration_x_px_s2", self.acceleration_x_px_s2),
+            ("acceleration_y_px_s2", self.acceleration_y_px_s2),
+            ("ra_rate_deg_s", self.ra_rate_deg_s),
+            ("dec_rate_deg_s", self.dec_rate_deg_s),
+        ):
+            if not math.isfinite(value):
+                raise ValueError(f"target {name} must be finite")
+        if self.on_error not in {
+            "skip_target",
+            "mark_invalid",
+            "fail_frame",
+            "fail_run",
+        }:
+            raise ValueError(f"unsupported target on_error policy: {self.on_error!r}")
         if not math.isfinite(self.albedo) or not 0 <= self.albedo <= 1:
             raise ValueError("target albedo must be in [0, 1]")
 
@@ -361,6 +404,7 @@ class SimulationConfig:
     mission: str = "custom"
     instrument: str = "custom"
     capabilities: TaskCapabilities = field(default_factory=TaskCapabilities)
+    spice: SpiceConfig = field(default_factory=SpiceConfig)
 
     def __post_init__(self) -> None:
         names: set[str] = set()

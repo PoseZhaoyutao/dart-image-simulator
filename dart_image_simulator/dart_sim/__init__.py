@@ -1,0 +1,29 @@
+"""Public configuration API for the standalone DART image simulator."""
+
+from .config import load_config
+from .scene import prepare_config
+from .simulator import Simulator
+from .models import (
+    CameraConfig,
+    DetectorConfig,
+    ExposureConfig,
+    OpticsConfig,
+    PSFConfig,
+    SimulationConfig,
+    TargetConfig,
+)
+
+__all__ = [
+    "CameraConfig",
+    "DetectorConfig",
+    "ExposureConfig",
+    "OpticsConfig",
+    "PSFConfig",
+    "SimulationConfig",
+    "TargetConfig",
+    "load_config",
+    "prepare_config",
+    "Simulator",
+]
+
+__version__ = "0.1.0"

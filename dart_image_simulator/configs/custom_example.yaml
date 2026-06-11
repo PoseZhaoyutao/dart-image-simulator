@@ -1,0 +1,23 @@
+dimensions: [512, 512]
+seed: 42
+exposure:
+  sweep_ms: [1, 5, 10, 50, 100]
+psf:
+  model: moffat
+  alpha_px: 1.2
+  beta: 3.5
+targets:
+  - name: target_a
+    model: fixed_pixel
+    x: 240.25
+    y: 260.75
+    signal_electrons_per_s: 50000
+  - name: target_b
+    model: pixel_trajectory
+    trajectory:
+      - [0, 280.5, 200.5]
+      - [1, 281.0, 200.2]
+      - [2, 281.5, 199.9]
+      - [3, 282.0, 199.6]
+      - [4, 282.5, 199.3]
+    signal_electrons_per_s: 18000

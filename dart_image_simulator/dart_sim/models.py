@@ -1,0 +1,242 @@
+"""Immutable configuration models used by the simulator."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import math
+
+
+PSF_MODELS = frozenset(
+    {
+        "gaussian_integrated",
+        "gaussian_elliptical",
+        "moffat",
+        "airy",
+        "motion",
+    }
+)
+TARGET_MODELS = frozenset(
+    {"fixed_pixel", "pixel_trajectory", "inertial_direction", "spice"}
+)
+SOURCE_KINDS = frozenset({"target", "star"})
+
+
+def _positive_finite(value: float, name: str) -> None:
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{name} must be positive and finite")
+
+
+@dataclass(frozen=True)
+class CameraConfig:
+    width: int = 1024
+    height: int = 1024
+    pixel_pitch_um: float = 13.0
+    principal_x: float | None = None
+    principal_y: float | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.width, bool) or not isinstance(self.width, int):
+            raise TypeError("camera width must be an integer")
+        if isinstance(self.height, bool) or not isinstance(self.height, int):
+            raise TypeError("camera height must be an integer")
+        if self.width <= 0:
+            raise ValueError("camera width must be positive")
+        if self.height <= 0:
+            raise ValueError("camera height must be positive")
+        _positive_finite(float(self.pixel_pitch_um), "camera pixel_pitch_um")
+
+
+@dataclass(frozen=True)
+class OpticsConfig:
+    focal_length_m: float = 2.6283343
+    aperture_m: float = 0.20828
+    throughput: float = 0.5
+    quantum_efficiency: float = 0.5
+    zero_mag_photon_flux_m2_s: float = 8.8e9
+
+    def __post_init__(self) -> None:
+        _positive_finite(float(self.focal_length_m), "optics focal_length_m")
+        _positive_finite(float(self.aperture_m), "optics aperture_m")
+        if not math.isfinite(self.throughput) or not 0 < self.throughput <= 1:
+            raise ValueError("optics throughput must be in (0, 1]")
+        if not math.isfinite(self.quantum_efficiency) or not 0 < self.quantum_efficiency <= 1:
+            raise ValueError("optics quantum_efficiency must be in (0, 1]")
+        _positive_finite(
+            float(self.zero_mag_photon_flux_m2_s),
+            "optics zero_mag_photon_flux_m2_s",
+        )
+
+
+@dataclass(frozen=True)
+class DetectorConfig:
+    gain_e_per_dn: float = 1.0
+    read_noise_e: float = 0.0
+    dark_current_e_per_s: float = 0.0
+    saturation_dn: float = 65535.0
+    bias_dn: float = 0.0
+    row_fpn_dn: float = 0.0
+    row_half_offset_dn: float = 0.0
+    column_fpn_dn: float = 0.0
+    prnu_fraction: float = 0.0
+    hot_pixel_fraction: float = 0.0
+    quantize: bool = False
+    adc_bits: int = 16
+
+    def __post_init__(self) -> None:
+        _positive_finite(float(self.gain_e_per_dn), "detector gain_e_per_dn")
+        _positive_finite(float(self.saturation_dn), "detector saturation_dn")
+        for name, value in (
+            ("read_noise_e", self.read_noise_e),
+            ("dark_current_e_per_s", self.dark_current_e_per_s),
+            ("row_fpn_dn", self.row_fpn_dn),
+            ("row_half_offset_dn", self.row_half_offset_dn),
+            ("column_fpn_dn", self.column_fpn_dn),
+            ("prnu_fraction", self.prnu_fraction),
+            ("hot_pixel_fraction", self.hot_pixel_fraction),
+        ):
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"detector {name} must be non-negative and finite")
+        if not math.isfinite(self.bias_dn):
+            raise ValueError("detector bias_dn must be finite")
+        if isinstance(self.adc_bits, bool) or not 1 <= int(self.adc_bits) <= 32:
+            raise ValueError("detector adc_bits must be in [1, 32]")
+
+
+@dataclass(frozen=True)
+class PSFConfig:
+    model: str = "gaussian_integrated"
+    sigma_px: float = 1.0
+    sigma_x_px: float | None = None
+    sigma_y_px: float | None = None
+    alpha_px: float = 1.0
+    beta: float = 2.5
+    angle_deg: float = 0.0
+    wavelength_m: float = 550e-9
+    motion_dx_px: float = 0.0
+    motion_dy_px: float = 0.0
+    motion_steps: int = 17
+
+    def __post_init__(self) -> None:
+        if self.model not in PSF_MODELS:
+            raise ValueError(f"unsupported PSF model: {self.model!r}")
+        _positive_finite(float(self.sigma_px), "PSF sigma_px")
+        for name, value in (
+            ("sigma_x_px", self.sigma_x_px),
+            ("sigma_y_px", self.sigma_y_px),
+        ):
+            if value is not None:
+                _positive_finite(float(value), f"PSF {name}")
+        _positive_finite(float(self.alpha_px), "PSF alpha_px")
+        _positive_finite(float(self.beta), "PSF beta")
+        _positive_finite(float(self.wavelength_m), "PSF wavelength_m")
+        if not math.isfinite(self.angle_deg):
+            raise ValueError("PSF angle_deg must be finite")
+        if not math.isfinite(self.motion_dx_px) or not math.isfinite(self.motion_dy_px):
+            raise ValueError("PSF motion must be finite")
+        if isinstance(self.motion_steps, bool) or int(self.motion_steps) < 2:
+            raise ValueError("PSF motion_steps must be at least 2")
+
+
+@dataclass(frozen=True)
+class ExposureConfig:
+    seconds: tuple[float, ...] = (0.005,)
+    mode: str = "scalar"
+
+    def __post_init__(self) -> None:
+        if self.mode not in {"scalar", "sequence", "sweep"}:
+            raise ValueError(f"unsupported exposure mode: {self.mode!r}")
+        if not self.seconds:
+            raise ValueError("exposure must contain at least one value")
+        for value in self.seconds:
+            _positive_finite(float(value), "exposure")
+        if self.mode == "scalar" and len(self.seconds) != 1:
+            raise ValueError("scalar exposure must contain exactly one value")
+
+
+@dataclass(frozen=True)
+class TargetConfig:
+    name: str
+    model: str
+    kind: str = "target"
+    x: float | None = None
+    y: float | None = None
+    trajectory: tuple[tuple[float, float, float], ...] | None = None
+    direction: tuple[float, float, float] | None = None
+    spice_target: str | int | None = None
+    observer: str | int | None = None
+    psf: PSFConfig | None = None
+    signal_electrons: float | None = None
+    signal_electrons_per_s: float | None = None
+    apparent_magnitude: float | None = None
+    radius_km: float | None = None
+    albedo: float = 0.15
+    visibility_start: int | None = None
+    visibility_end: int | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("target name must be a non-empty string")
+        if self.model not in TARGET_MODELS:
+            raise ValueError(f"unsupported target model: {self.model!r}")
+        if self.kind not in SOURCE_KINDS:
+            raise ValueError(f"unsupported source kind: {self.kind!r}")
+
+        if self.model == "fixed_pixel":
+            if self.x is None or self.y is None:
+                raise ValueError("fixed_pixel target requires x and y")
+            if not math.isfinite(self.x) or not math.isfinite(self.y):
+                raise ValueError("fixed_pixel target coordinates must be finite")
+        elif self.model == "pixel_trajectory":
+            if not self.trajectory:
+                raise ValueError("pixel_trajectory target requires trajectory")
+            for point in self.trajectory:
+                if len(point) != 3 or not all(math.isfinite(value) for value in point):
+                    raise ValueError(
+                        "pixel_trajectory points must be finite (frame, x, y) triples"
+                    )
+        elif self.model == "inertial_direction":
+            if self.direction is None:
+                raise ValueError(
+                    "inertial_direction target requires a three-vector direction"
+                )
+            if (
+                len(self.direction) != 3
+                or not all(math.isfinite(value) for value in self.direction)
+                or not any(value != 0 for value in self.direction)
+            ):
+                raise ValueError(
+                    "inertial_direction target requires a finite nonzero three-vector"
+                )
+        elif self.spice_target is None or self.spice_target == "":
+            raise ValueError("spice target requires target")
+        for name, value in (
+            ("signal_electrons", self.signal_electrons),
+            ("signal_electrons_per_s", self.signal_electrons_per_s),
+            ("radius_km", self.radius_km),
+        ):
+            if value is not None and (not math.isfinite(value) or value < 0):
+                raise ValueError(f"target {name} must be non-negative and finite")
+        if not math.isfinite(self.albedo) or not 0 <= self.albedo <= 1:
+            raise ValueError("target albedo must be in [0, 1]")
+
+
+@dataclass(frozen=True)
+class SimulationConfig:
+    camera: CameraConfig = field(default_factory=CameraConfig)
+    optics: OpticsConfig = field(default_factory=OpticsConfig)
+    detector: DetectorConfig = field(default_factory=DetectorConfig)
+    psf: PSFConfig = field(default_factory=PSFConfig)
+    exposure: ExposureConfig = field(default_factory=ExposureConfig)
+    targets: tuple[TargetConfig, ...] = ()
+    seed: int | None = None
+
+    def __post_init__(self) -> None:
+        names: set[str] = set()
+        for target in self.targets:
+            if target.name in names:
+                raise ValueError(f"duplicate target name: {target.name!r}")
+            names.add(target.name)
+        if self.seed is not None and (
+            isinstance(self.seed, bool) or not isinstance(self.seed, int)
+        ):
+            raise TypeError("simulation seed must be an integer or null")

@@ -1,0 +1,30 @@
+dimensions: [1024, 1024]
+seed: 20260610
+exposure_ms: 5
+camera:
+  pixel_pitch_um: 13.0
+optics:
+  focal_length_m: 2.6283343
+  aperture_m: 0.20828
+  throughput: 0.5
+  quantum_efficiency: 0.5
+spice:
+  meta_kernel: ../../output/spice_kernels/dart_v04.tm
+  observer: "-135"
+  camera_frame: DART_DRACO
+  inertial_frame: J2000
+  aberration: LT+S
+  epoch_utc: "2022-09-26T23:14:00"
+  attitude_source: ck
+  phase_law: lambert
+targets:
+  - name: DID
+    model: spice
+    target: "920065803"
+    radius_km: 0.39
+    albedo: 0.15
+  - name: DIM
+    model: spice
+    target: "120065803"
+    radius_km: 0.08
+    albedo: 0.15

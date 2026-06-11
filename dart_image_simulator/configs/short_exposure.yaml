@@ -1,0 +1,33 @@
+dimensions: [256, 256]
+seed: 20260610
+exposure_ms: 5
+camera:
+  pixel_pitch_um: 13.0
+optics:
+  focal_length_m: 2.6283343
+  aperture_m: 0.20828
+  throughput: 0.5
+  quantum_efficiency: 0.5
+detector:
+  gain_e_per_dn: 15
+  read_noise_e: 15
+  dark_current_e_per_s: 0.02
+  saturation_dn: 4095
+  bias_dn: 20
+  row_fpn_dn: 0.03
+  column_fpn_dn: 0.05
+  quantize: false
+psf:
+  model: gaussian_integrated
+  sigma_px: 1.15
+catalog:
+  mode: random_pixel
+  count: 4
+  magnitude_range: [9.0, 12.0]
+  seed: 20260627
+targets:
+  - name: DID
+    model: fixed_pixel
+    x: 128.25
+    y: 130.75
+    apparent_magnitude: 6.5

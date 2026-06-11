@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dart-sim"
+version = "0.1.0"
+description = "Standalone DART/DRACO image simulation configuration and tools"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "astropy>=5",
+    "PyYAML>=6",
+    "Pillow>=10",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+spice = ["spiceypy>=6"]
+gui = ["streamlit>=1.40", "plotly>=5"]
+docs = ["python-docx>=1.1", "reportlab>=4", "pypdf>=5"]
+dev = ["pytest>=7", "pytest-cov>=5", "ruff>=0.9", "mypy>=1.10", "build>=1"]
+test = ["pytest>=7"]
+
+[project.scripts]
+dart-sim = "dart_sim.cli:main"
+
+[tool.setuptools]
+packages = ["dart_sim"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,13 @@
+catalog:
+  mode: tycho2
+  release: I/259 Tycho-2
+  cache_path: ${PROJECT_ROOT}/output/dart_image_simulator_catalogs/tycho2_cache/tycho2.sqlite
+  parser_schema_version: tycho2-main-v2
+  magnitude_conversion: johnson-v-esa-sp1200-v1
+  epoch: J2000.0
+  detection_product: detector_float
+  detection_threshold_snr: 5.0
+  include_rejected_rows: true
+
+# 原始 Tycho-2 数据目录由构建命令显式传入，不写死在可移植配置中：
+# python examples/build_tycho2_catalog.py --source-root E:/Datasets/Tycho2/I_259

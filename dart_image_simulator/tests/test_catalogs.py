@@ -1,6 +1,10 @@
 from pathlib import Path
 
-from dart_sim.catalogs import load_pixel_catalog, random_pixel_catalog
+from dart_sim.catalogs import (
+    load_pixel_catalog,
+    projected_rows_to_pixel_catalog,
+    random_pixel_catalog,
+)
 
 
 def test_load_pixel_catalog_accepts_projected_csv(tmp_path: Path):
@@ -23,3 +27,29 @@ def test_random_pixel_catalog_is_reproducible_and_in_frame():
 
     assert first == second
     assert all(0 <= row["x"] < 64 and 0 <= row["y"] < 48 for row in first)
+
+
+def test_projected_rows_only_convert_rendered_stars():
+    rows = [
+        {
+            "catalog_id": "TYC 1-1-1",
+            "x": 12.5,
+            "y": 13.5,
+            "converted_magnitude": 8.2,
+            "expected_electrons": 100.0,
+            "rendered": True,
+        },
+        {
+            "catalog_id": "TYC 1-2-1",
+            "x": 20.0,
+            "y": 21.0,
+            "converted_magnitude": 15.0,
+            "expected_electrons": 0.1,
+            "rendered": False,
+        },
+    ]
+
+    stars = projected_rows_to_pixel_catalog(rows)
+
+    assert [star["name"] for star in stars] == ["TYC 1-1-1"]
+    assert stars[0]["signal_electrons"] == 100.0

@@ -9,6 +9,31 @@ from pathlib import Path
 import numpy as np
 
 
+def projected_rows_to_pixel_catalog(rows: list[dict]) -> list[dict]:
+    """Convert rendered projected-catalog truth rows into simulator targets."""
+
+    stars = []
+    for row in rows:
+        if not row.get("rendered", False):
+            continue
+        stars.append(
+            {
+                "name": str(row["catalog_id"]),
+                "kind": "star",
+                "model": "fixed_pixel",
+                "x": float(row["x"]),
+                "y": float(row["y"]),
+                "signal_electrons": float(row["expected_electrons"]),
+                "apparent_magnitude": (
+                    float(row["converted_magnitude"])
+                    if row.get("converted_magnitude") is not None
+                    else None
+                ),
+            }
+        )
+    return stars
+
+
 def _number(row: dict[str, str], key: str) -> float | None:
     value = row.get(key, "").strip()
     return None if not value else float(value)

@@ -13,6 +13,7 @@ from .models import (
     CameraConfig,
     DetectorConfig,
     ExposureConfig,
+    ObservabilityConfig,
     OpticsConfig,
     PSFConfig,
     SimulationConfig,
@@ -263,6 +264,9 @@ def load_config(source: ConfigInput) -> SimulationConfig:
         detector=DetectorConfig(**_mapping(data.get("detector"), "detector")),
         psf=PSFConfig(**_mapping(data.get("psf"), "psf")),
         exposure=_exposure_config(data),
+        observability=ObservabilityConfig(
+            **_mapping(data.get("observability"), "observability")
+        ),
         targets=tuple(_target_config(target) for target in targets_raw),
         seed=data.get("seed"),
         mission=str(data.get("mission", "custom")),

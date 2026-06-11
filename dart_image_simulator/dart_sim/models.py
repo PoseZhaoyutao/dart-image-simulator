@@ -19,6 +19,8 @@ TARGET_MODELS = frozenset(
     {"fixed_pixel", "pixel_trajectory", "inertial_direction", "spice"}
 )
 SOURCE_KINDS = frozenset({"target", "star"})
+DETECTION_PRODUCTS = frozenset({"scene_float", "detector_float", "raw_dn"})
+DETECTION_MODES = frozenset({"deterministic", "probabilistic"})
 
 
 def _positive_finite(value: float, name: str) -> None:
@@ -161,6 +163,58 @@ class TaskCapabilities:
 
 
 @dataclass(frozen=True)
+class ObservabilityConfig:
+    detection_product: str = "detector_float"
+    detection_threshold_snr: float = 5.0
+    detection_mode: str = "deterministic"
+    aperture_pixels: float = 25.0
+    encircled_energy: float = 1.0
+    sky_e_per_px_s: float = 0.0
+    residual_prnu_fraction: float = 0.0
+    residual_fpn_e_rms_per_px: float = 0.0
+    quantization_step_dn: float = 1.0
+    probability_curve_width: float = 1.0
+
+    def __post_init__(self) -> None:
+        if self.detection_product not in DETECTION_PRODUCTS:
+            raise ValueError(
+                f"unsupported detection product: {self.detection_product!r}"
+            )
+        if self.detection_mode not in DETECTION_MODES:
+            raise ValueError(f"unsupported detection mode: {self.detection_mode!r}")
+        _positive_finite(
+            float(self.detection_threshold_snr),
+            "observability detection_threshold_snr",
+        )
+        _positive_finite(
+            float(self.aperture_pixels),
+            "observability aperture_pixels",
+        )
+        if (
+            not math.isfinite(self.encircled_energy)
+            or not 0 < self.encircled_energy <= 1
+        ):
+            raise ValueError("observability encircled_energy must be in (0, 1]")
+        for name, value in (
+            ("sky_e_per_px_s", self.sky_e_per_px_s),
+            ("residual_prnu_fraction", self.residual_prnu_fraction),
+            ("residual_fpn_e_rms_per_px", self.residual_fpn_e_rms_per_px),
+        ):
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(
+                    f"observability {name} must be non-negative and finite"
+                )
+        _positive_finite(
+            float(self.quantization_step_dn),
+            "observability quantization_step_dn",
+        )
+        _positive_finite(
+            float(self.probability_curve_width),
+            "observability probability_curve_width",
+        )
+
+
+@dataclass(frozen=True)
 class TargetConfig:
     name: str
     model: str
@@ -234,6 +288,7 @@ class SimulationConfig:
     detector: DetectorConfig = field(default_factory=DetectorConfig)
     psf: PSFConfig = field(default_factory=PSFConfig)
     exposure: ExposureConfig = field(default_factory=ExposureConfig)
+    observability: ObservabilityConfig = field(default_factory=ObservabilityConfig)
     targets: tuple[TargetConfig, ...] = ()
     seed: int | None = None
     mission: str = "custom"

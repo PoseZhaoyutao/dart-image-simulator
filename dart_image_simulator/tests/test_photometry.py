@@ -29,6 +29,27 @@ def test_magnitude_electrons_scale_linearly_with_exposure():
     assert long / short == pytest.approx(20.0)
 
 
+def test_magnitude_electrons_match_hand_computed_photon_budget():
+    actual = electrons_from_magnitude(
+        magnitude=5.0,
+        exposure_s=0.2,
+        aperture_m=0.1,
+        throughput=0.4,
+        quantum_efficiency=0.6,
+        zero_mag_photon_flux_m2_s=1.0e10,
+    )
+    expected = (
+        1.0e10
+        * 10.0 ** (-0.4 * 5.0)
+        * math.pi
+        * (0.1 / 2.0) ** 2
+        * 0.4
+        * 0.6
+        * 0.2
+    )
+    assert actual == pytest.approx(expected)
+
+
 @pytest.mark.parametrize("law", ["linear_mag", "lambert", "hg"])
 def test_phase_laws_are_bounded(law):
     value = phase_factor(math.radians(60), law=law)

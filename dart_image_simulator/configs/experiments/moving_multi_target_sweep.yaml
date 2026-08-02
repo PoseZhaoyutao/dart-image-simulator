@@ -1,0 +1,50 @@
+name: moving_multi_target_sweep
+base_config:
+  input_mode: direct
+  dimensions: [96, 96]
+  seed: 20260615
+  exposure_ms: 20
+  timeline:
+    start_epoch_utc: "2022-09-26T23:14:00Z"
+    cadence_s: 0.25
+    frame_count: 5
+    integration_samples: 3
+    integration_rule: midpoint
+  detector:
+    gain_e_per_dn: 15.0
+    read_noise_e: 12.0
+    saturation_dn: 65535
+  observability:
+    detection_product: detector_float
+    detection_threshold_snr: 5.0
+  psf:
+    model: gaussian_integrated
+    sigma_px: 1.2
+  targets:
+    - name: primary
+      model: fixed_pixel
+      x: 32.0
+      y: 48.0
+      velocity_x_px_s: 1.5
+      velocity_y_px_s: -0.2
+      reference_epoch_utc: "2022-09-26T23:14:00Z"
+      apparent_magnitude: 8.0
+      radius_km: 0.08
+      distance_km: 100000.0
+      range_rate_km_s: -0.2
+    - name: companion
+      model: fixed_pixel
+      x: 66.0
+      y: 42.0
+      velocity_x_px_s: -0.4
+      reference_epoch_utc: "2022-09-26T23:14:00Z"
+      signal_electrons_per_s: 6000.0
+case_error_policy: fail_run
+sweep:
+  - name: primary_mag
+    target: primary
+    path: apparent_magnitude
+    values: [6.0, 9.0, 12.0]
+  - name: read_noise_e
+    path: detector.read_noise_e
+    values: [5.0, 12.0]

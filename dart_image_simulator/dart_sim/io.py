@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import csv
+from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 
@@ -22,6 +24,7 @@ _OPTIONAL_FLOAT_FIELDS = {
     "source_magnitude",
     "converted_magnitude",
     "snr",
+    "distance_km",
 }
 _OPTIONAL_TEXT_FIELDS = {"epoch_utc"}
 
@@ -51,7 +54,46 @@ def _display(array: np.ndarray, bits: int) -> np.ndarray:
     )
 
 
-def write_run(result: SimulationResult, output_dir: str | Path) -> dict:
+def _verify_saved_hash(
+    fits_path: Path,
+    expected_hash: str | None,
+) -> bool | None:
+    """Re-read a saved FITS file and verify its data SHA-256.
+
+    Returns ``True`` when the re-read data hash matches *expected_hash*,
+    ``False`` on mismatch or read error, and ``None`` when verification
+    is not possible (no expected hash supplied).
+    """
+    if expected_hash is None:
+        return None
+    try:
+        with fits.open(fits_path) as hdul:
+            raw = hdul[0].data
+            if raw is None:
+                return False
+            data = np.asarray(raw)
+            # FITS stores arrays in big-endian; normalise to native byte
+            # order so ``tobytes()`` matches the in-memory original.
+            if data.dtype.byteorder not in ('=', '|'):
+                data = data.astype(data.dtype.newbyteorder('='))
+            actual = hashlib.sha256(data.tobytes()).hexdigest()
+            return actual == expected_hash
+    except Exception:
+        return False
+
+
+def write_run(
+    result: SimulationResult,
+    output_dir: str | Path,
+    *,
+    run_id: str | None = None,
+    config_hash: str | None = None,
+    layer_hashes: list[dict] | None = None,
+    catalog_info: dict | None = None,
+    seed: int | None = None,
+    git_commit: str | None = None,
+    sky_e_per_px_s: float = 0.0,
+) -> dict:
     root = Path(output_dir)
     fits_dir, image_dir, truth_dir = root / "fits", root / "images", root / "truth"
     product_dirs = {
@@ -198,6 +240,45 @@ def write_run(result: SimulationResult, output_dir: str | Path) -> dict:
     }
     summary_path = root / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+    # ------------------------------------------------------------------
+    # Run manifest – provenance and integrity metadata
+    # ------------------------------------------------------------------
+    if layer_hashes is not None:
+        manifest_frames = layer_hashes
+    else:
+        manifest_frames = [
+            {"frame_index": frame.index, "exposure_s": frame.exposure_s}
+            for frame in result.frames
+        ]
+
+    save_verified: bool | None = None
+    if layer_hashes and product_paths["scene_float"]:
+        first_fits = product_paths["scene_float"][0]
+        expected_hash = layer_hashes[0].get("scene_float_sha256")
+        save_verified = _verify_saved_hash(first_fits, expected_hash)
+
+    manifest = {
+        "run_id": run_id,
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "git_commit": git_commit,
+        "seed": seed,
+        "config_sha256": config_hash,
+        "sky_e_per_px_s": sky_e_per_px_s,
+        "catalog": catalog_info,
+        "frames": manifest_frames,
+        "files": {
+            "fits": [str(path) for path in product_paths["detector_float"]],
+            "png": [str(path) for path in png_paths],
+        },
+        "save_verified": save_verified,
+    }
+    manifest_path = root / "run_manifest.json"
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
     return {
         "fits": product_paths["detector_float"],
         **product_paths,
@@ -210,6 +291,7 @@ def write_run(result: SimulationResult, output_dir: str | Path) -> dict:
         "sequence_index": sequence_index_path,
         "cubes": cubes,
         "summary": summary_path,
+        "run_manifest": manifest_path,
     }
 
 

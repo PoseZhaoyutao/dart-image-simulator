@@ -269,6 +269,10 @@ def _target_config(raw: Any) -> TargetConfig:
             float(values["radius_km"]) if values.get("radius_km") is not None else None
         ),
         albedo=float(values.get("albedo", 0.15)),
+        distance_km=(
+            float(values["distance_km"]) if values.get("distance_km") is not None else None
+        ),
+        range_rate_km_s=float(values.get("range_rate_km_s", 0.0)),
         visibility_start=values.get("visibility_start"),
         visibility_end=values.get("visibility_end"),
         reference_epoch_utc=values.get("reference_epoch_utc"),
@@ -312,4 +316,5 @@ def load_config(source: ConfigInput) -> SimulationConfig:
             **_mapping(data.get("capabilities"), "capabilities")
         ),
         spice=SpiceConfig(**_mapping(data.get("spice"), "spice")),
+        deterministic=bool(data.get("deterministic", False)),
     )

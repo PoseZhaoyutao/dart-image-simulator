@@ -9,3 +9,23 @@ dist/
 .mypy_cache/
 .ruff_cache/
 .streamlit/
+
+# node deps for the optional GUI screenshot tool (tools/capture_gui.cjs)
+node_modules/
+package.json
+package-lock.json
+
+# run artifacts and generated outputs (regenerable; keep out of git)
+output/
+**/processed/
+*.fits.part
+
+# large / non-redistributable mission data (fetched on first use)
+spice_kernels/
+*.bsp
+*.bc
+*.tls
+*.tsc
+*.tf
+*.ti
+*.tpc

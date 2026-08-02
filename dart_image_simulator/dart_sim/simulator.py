@@ -11,10 +11,12 @@ from typing import Any
 import numpy as np
 
 from .detector import simulate_detector_products
+from .extended import RESOLVED_THRESHOLD_PX, angular_radius_px, render_resolved_body
 from .geometry import CameraProjection, project_los
 from .models import SimulationConfig, TargetConfig
 from .photometry import AU_KM, apparent_magnitude_reflected, electrons_from_magnitude
 from .psf import render_psf
+from .signal_budget import sky_electrons_per_px
 from .snr import snr_budget
 from .spice_backend import SpicePyProvider
 from .timeline import FrameTiming, build_timeline
@@ -46,6 +48,9 @@ class TargetTruth:
     blended: bool
     blend_group: int
     psf_model: str
+    resolved: bool = False
+    angular_radius_px: float = 0.0
+    distance_km: float | None = None
     valid: bool = True
 
 
@@ -195,7 +200,9 @@ class Simulator:
         sample_time: datetime,
         provider,
         transform_cache: dict[float, np.ndarray],
-    ) -> tuple[float, float, float | None]:
+    ) -> tuple[float, float, float | None, float | None]:
+        # Returns (x, y, et, distance_km). distance_km is the observer-target
+        # range when the geometry provides it (spice), else None.
         if target.model == "fixed_pixel":
             reference = _parse_epoch(target.reference_epoch_utc, frame.start_utc)
             elapsed = (sample_time - reference).total_seconds()
@@ -209,7 +216,7 @@ class Simulator:
                 + target.velocity_y_px_s * elapsed
                 + 0.5 * target.acceleration_y_px_s2 * elapsed**2
             )
-            return x, y, None
+            return x, y, None, None
         if target.model == "pixel_trajectory":
             points = {
                 int(point[0]): (float(point[1]), float(point[2]))
@@ -217,12 +224,12 @@ class Simulator:
             }
             if frame.index not in points:
                 raise ValueError(f"trajectory has no point for frame {frame.index}")
-            return (*points[frame.index], None)
+            return (*points[frame.index], None, None)
 
         et, transform = self._transform(provider, sample_time, transform_cache)
         if target.model == "inertial_direction":
             x, y = project_los(np.asarray(target.direction), transform, _projection(self.config))
-            return x, y, et
+            return x, y, et, None
         if target.model == "radec":
             reference = _parse_epoch(target.reference_epoch_utc, frame.start_utc)
             elapsed = (sample_time - reference).total_seconds()
@@ -233,7 +240,7 @@ class Simulator:
                 transform,
                 _projection(self.config),
             )
-            return x, y, et
+            return x, y, et, None
         if provider is None:
             raise ValueError("SPICE target requires a geometry provider")
         state = np.asarray(
@@ -247,9 +254,10 @@ class Simulator:
             dtype=float,
         )
         position = state[:3]
-        unit = position / np.linalg.norm(position)
+        distance_km = float(np.linalg.norm(position))
+        unit = position / distance_km
         x, y = project_los(unit, transform, _projection(self.config))
-        return x, y, et
+        return x, y, et, distance_km
 
     def _reflected_electrons(
         self,
@@ -330,6 +338,7 @@ class Simulator:
             blended=False,
             blend_group=0,
             psf_model=(target.psf or self.config.psf).model,
+            distance_km=None,
             valid=False,
         )
 
@@ -337,6 +346,12 @@ class Simulator:
         cfg = self.config
         shape = (cfg.camera.height, cfg.camera.width)
         scene = np.zeros(shape, dtype=np.float64)
+        sky_per_px = sky_electrons_per_px(
+            cfg.observability.sky_e_per_px_s, frame.exposure_s
+        )
+        if sky_per_px > 0:
+            scene += sky_per_px
+        pixel_scale_rad = (cfg.camera.pixel_pitch_um * 1e-6) / cfg.optics.focal_length_m
         transform_cache: dict[float, np.ndarray] = {}
         resolved: list[dict[str, Any]] = []
         invalid_truths: list[TargetTruth] = []
@@ -349,13 +364,15 @@ class Simulator:
             try:
                 positions = []
                 contributions = []
+                ets = []
+                sample_distances = []
                 constant_electrons = _constant_frame_electrons(
                     target,
                     frame.exposure_s,
                     cfg,
                 )
                 for sample_time, weight in zip(frame.sample_times, frame.weights):
-                    x, y, et = self._sample_position(
+                    x, y, et, dist_km = self._sample_position(
                         target,
                         frame,
                         sample_time,
@@ -363,6 +380,8 @@ class Simulator:
                         transform_cache,
                     )
                     positions.append((x, y))
+                    ets.append(et)
+                    sample_distances.append(dist_km)
                     if constant_electrons is not None:
                         sample_electrons = constant_electrons
                     elif (
@@ -399,6 +418,25 @@ class Simulator:
                 ),
             )
             truth_x, truth_y = positions[midpoint_index]
+            # Observer-target range for this frame. Prefer an explicit distance;
+            # otherwise use the SPICE-derived range already computed during
+            # position sampling (no extra ephemeris call). A manual range-rate
+            # lets the range evolve so an approach grows the body and brightens
+            # it as the inverse square of distance.
+            distance_km = target.distance_km
+            if distance_km is None:
+                distance_km = sample_distances[midpoint_index]
+            if (
+                target.distance_km is not None
+                and target.range_rate_km_s
+                and distance_km is not None
+            ):
+                reference = _parse_epoch(target.reference_epoch_utc, frame.start_utc)
+                elapsed = (frame.midpoint_utc - reference).total_seconds()
+                effective = max(distance_km + target.range_rate_km_s * elapsed, 1e-6)
+                flux_factor = (distance_km / effective) ** 2
+                contributions = [value * flux_factor for value in contributions]
+                distance_km = effective
             total_electrons = float(sum(contributions))
             budget = snr_budget(
                 total_electrons,
@@ -407,12 +445,20 @@ class Simulator:
                 cfg.observability,
             )
             in_frame = 0 <= truth_x < shape[1] and 0 <= truth_y < shape[0]
-            rendered = target.kind != "star" or (in_frame and budget.detectable)
+            # Both catalog stars and mission/manual targets are gated by the
+            # imaging criterion: a source whose SNR (from magnitude/electrons,
+            # exposure and gain) is below threshold, or that falls outside the
+            # field of view, cannot produce an actual point and is not rendered.
+            rendered = in_frame and budget.detectable
             reason = ""
-            if target.kind == "star" and not in_frame:
+            if not in_frame:
                 reason = "outside_fov"
-            elif target.kind == "star" and not budget.detectable:
+            elif not budget.detectable:
                 reason = "below_snr_threshold"
+            # If the body is resolved at this range it must be rendered as an
+            # extended disk, not a point (e.g. near DART impact).
+            ang_px = angular_radius_px(target.radius_km, distance_km, pixel_scale_rad)
+            is_extended = rendered and ang_px >= RESOLVED_THRESHOLD_PX
             resolved.append(
                 {
                     "target": target,
@@ -426,6 +472,9 @@ class Simulator:
                     "rendered": rendered,
                     "reason": reason,
                     "psf": _effective_psf(target, cfg),
+                    "extended": is_extended,
+                    "ang_px": ang_px,
+                    "distance_km": distance_km,
                 }
             )
 
@@ -435,11 +484,22 @@ class Simulator:
             target = entry["target"]
             psf = entry["psf"]
             if entry["rendered"]:
-                for position, electrons in zip(
-                    entry["positions"],
-                    entry["contributions"],
-                ):
-                    scene += render_psf(shape, position, electrons, psf)
+                if entry["extended"]:
+                    # Resolved body: render one limb-darkened disk of the true
+                    # angular size at the midpoint position, carrying all flux.
+                    scene += render_resolved_body(
+                        shape,
+                        (entry["x"], entry["y"]),
+                        entry["ang_px"],
+                        entry["total_electrons"],
+                        psf_sigma_px=psf.sigma_px,
+                    )
+                else:
+                    for position, electrons in zip(
+                        entry["positions"],
+                        entry["contributions"],
+                    ):
+                        scene += render_psf(shape, position, electrons, psf)
             separations = [
                 math.hypot(entry["x"] - other[0], entry["y"] - other[1])
                 for index, other in enumerate(positions)
@@ -480,6 +540,9 @@ class Simulator:
                         1 if nearest <= overlap_limit else target_index + 1
                     ),
                     psf_model=psf.model,
+                    resolved=entry["extended"],
+                    angular_radius_px=entry["ang_px"],
+                    distance_km=entry["distance_km"],
                 )
             )
         truths.extend(invalid_truths)
@@ -488,6 +551,7 @@ class Simulator:
             frame.exposure_s,
             cfg.detector,
             seed=None if cfg.seed is None else cfg.seed + frame.index,
+            deterministic=cfg.deterministic,
         )
         return SimulatedFrame(
             index=frame.index,
@@ -522,11 +586,18 @@ class Simulator:
                     if cfg.timeline.on_frame_error == "fail_run":
                         raise
                     shape = (cfg.camera.height, cfg.camera.width)
+                    err_scene = np.zeros(shape, dtype=np.float64)
+                    err_sky = sky_electrons_per_px(
+                        cfg.observability.sky_e_per_px_s, frame.exposure_s
+                    )
+                    if err_sky > 0:
+                        err_scene += err_sky
                     products = simulate_detector_products(
-                        np.zeros(shape, dtype=np.float64),
+                        err_scene,
                         frame.exposure_s,
                         cfg.detector,
                         seed=None if cfg.seed is None else cfg.seed + frame.index,
+                        deterministic=cfg.deterministic,
                     )
                     frames.append(
                         SimulatedFrame(

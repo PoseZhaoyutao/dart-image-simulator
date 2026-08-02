@@ -324,6 +324,16 @@ class TargetConfig:
     converted_magnitude: float | None = None
     radius_km: float | None = None
     albedo: float = 0.15
+    # Observer-target range (km). When radius_km and a range are both known
+    # (this field, or the SPICE ephemeris in spice mode), the simulator derives
+    # the target's angular size and renders a resolved body once it exceeds the
+    # point-source threshold instead of an unphysical point near impact.
+    distance_km: float | None = None
+    # Closing range-rate (km/s; negative = approaching). With distance_km set,
+    # the observer-target range evolves as distance(t)=distance0+range_rate*t,
+    # so a manual scene can reproduce an approach: the body grows from a point
+    # to a resolved disk and brightens as the inverse square of range.
+    range_rate_km_s: float = 0.0
     visibility_start: int | None = None
     visibility_end: int | None = None
     reference_epoch_utc: str | None = None
@@ -427,6 +437,7 @@ class SimulationConfig:
     instrument: str = "custom"
     capabilities: TaskCapabilities = field(default_factory=TaskCapabilities)
     spice: SpiceConfig = field(default_factory=SpiceConfig)
+    deterministic: bool = False
 
     def __post_init__(self) -> None:
         names: set[str] = set()

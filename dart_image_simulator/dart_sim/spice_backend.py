@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timezone
 import hashlib
 from pathlib import Path
 import re
-from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -139,18 +139,25 @@ class SpicePyProvider:
 
         self.spice = spice
         self.kernels = tuple(Path(path).resolve() for path in kernels)
-        self._temporary_directories: list[TemporaryDirectory] = []
         for path in self.kernels:
-            load_path = path
             if path.suffix.lower() == ".tm":
                 report = parse_meta_kernel_paths(path)
-                temporary = TemporaryDirectory(prefix="dart_sim_spice_")
-                self._temporary_directories.append(temporary)
-                load_path = materialize_absolute_meta_kernel(
-                    report,
-                    temporary.name,
-                )
-            spice.furnsh(str(load_path))
+                if report.parse_errors:
+                    raise DartSimError(
+                        code="SPICE-E003",
+                        message_zh="无法解析 SPICE meta-kernel",
+                        context={"错误": "；".join(report.parse_errors)},
+                    )
+                if report.missing:
+                    raise DartSimError(
+                        code="SPICE-E002",
+                        message_zh="SPICE meta-kernel 引用了缺失文件",
+                        context={"缺失数量": len(report.missing)},
+                    )
+                for kernel_path in report.resolved:
+                    spice.furnsh(str(kernel_path))
+                continue
+            spice.furnsh(str(path))
 
     def state(self, target, et, frame, abcorr, observer):
         state, _ = self.spice.spkezr(str(target), float(et), frame, abcorr, str(observer))
@@ -163,11 +170,14 @@ class SpicePyProvider:
         )
 
     def to_et(self, utc):
-        text = utc.isoformat() if hasattr(utc, "isoformat") else str(utc)
+        if hasattr(utc, "isoformat"):
+            if getattr(utc, "tzinfo", None) is not None:
+                utc = utc.astimezone(timezone.utc)
+            text = utc.isoformat()
+        else:
+            text = str(utc)
+        text = text.replace("+00:00", "Z")
         return float(self.spice.str2et(text))
 
     def close(self):
         self.spice.kclear()
-        for temporary in self._temporary_directories:
-            temporary.cleanup()
-        self._temporary_directories.clear()

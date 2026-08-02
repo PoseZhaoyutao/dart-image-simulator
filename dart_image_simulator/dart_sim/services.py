@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Any, Sequence
 
+from .experiments import run_experiment
 from .io import write_raw_restoration, write_run
 from .paths import ConfigInput
 from .raw_models import RawInput, RawRestorationResult
@@ -27,14 +28,40 @@ class ServiceResult:
 
 
 def _config_hash(config: Any) -> str:
+    payload_dict = asdict(config)
+    # deterministic is a run-mode toggle, not a physical parameter.
+    # Two runs with identical physics but different deterministic flags
+    # must share the same config hash.
+    payload_dict.pop("deterministic", None)
     payload = json.dumps(
-        asdict(config),
+        payload_dict,
         ensure_ascii=True,
         sort_keys=True,
         separators=(",", ":"),
         default=str,
     ).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def _generate_run_id() -> str:
+    import uuid
+    return uuid.uuid4().hex
+
+
+def _compute_layer_hashes(result: SimulationResult) -> list[dict]:
+    """Compute SHA256 for each frame's three layers."""
+    import hashlib
+    frames_info = []
+    for frame in result.frames:
+        info = {
+            "frame_index": frame.index,
+            "exposure_s": frame.exposure_s,
+            "scene_float_sha256": hashlib.sha256(frame.scene_float.tobytes()).hexdigest(),
+            "detector_float_sha256": hashlib.sha256(frame.detector_float.tobytes()).hexdigest(),
+            "raw_dn_sha256": hashlib.sha256(frame.raw_dn.tobytes()).hexdigest(),
+        }
+        frames_info.append(info)
+    return frames_info
 
 
 def validate_config(
@@ -63,11 +90,15 @@ def simulate(
     )
     config = validated.data["config"]
     result = Simulator(config).run()
+    run_id = _generate_run_id()
+    layer_hashes = _compute_layer_hashes(result)
     return ServiceResult(
         operation="simulate",
         data={
             "config": config,
             "config_hash": validated.data["config_hash"],
+            "run_id": run_id,
+            "layer_hashes": layer_hashes,
             "result": result,
         },
     )
@@ -137,6 +168,32 @@ def process_real_raw(
     return ServiceResult(
         operation="process_real_raw",
         data={"result": result, "quality_report": result.quality_report},
+    )
+
+
+def run_experiment_service(
+    source: ConfigInput,
+    output_dir: str | Path,
+    *,
+    base_dir: str | Path | None = None,
+    input_mode: str | None = None,
+) -> ServiceResult:
+    result = run_experiment(
+        source,
+        output_dir,
+        base_dir=base_dir,
+        input_mode=input_mode,
+    )
+    failed = sum(case.status == "failed" for case in result.cases)
+    return ServiceResult(
+        operation="run_experiment",
+        data={
+            "result": result,
+            "case_count": len(result.cases),
+            "failed_case_count": failed,
+            "output_dir": result.output_dir,
+        },
+        ok=failed == 0,
     )
 
 

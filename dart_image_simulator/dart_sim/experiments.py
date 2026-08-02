@@ -4,14 +4,23 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import copy
+import csv
+from dataclasses import asdict
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import hashlib
 from itertools import product
 import json
 from pathlib import Path
 from typing import Any
 
+from .io import write_run
 from .paths import ConfigInput, ConfigSource, normalize_config_paths, read_config_source
+from .scene import prepare_config
+from .simulator import Simulator
+
+
+PACKAGE_VERSION = "0.1.0"
 
 
 GLOBAL_SWEEP_PATHS = frozenset(
@@ -82,6 +91,27 @@ class ExperimentSpec:
     sweep: tuple[SweepAxis, ...]
     sweep_mode: str = "cartesian"
     case_error_policy: str = "fail_run"
+
+
+@dataclass(frozen=True)
+class ExperimentCaseResult:
+    case_index: int
+    case_id: str
+    config_hash: str
+    axis_values: dict[str, Any]
+    status: str
+    output_dir: Path
+    frame_count: int
+    target_rows: int
+    star_rows: int
+    error: str = ""
+
+
+@dataclass(frozen=True)
+class ExperimentResult:
+    spec: ExperimentSpec
+    cases: tuple[ExperimentCaseResult, ...]
+    output_dir: Path
 
 
 def _load_mapping(
@@ -206,3 +236,255 @@ def expand_cases(spec: ExperimentSpec) -> tuple[dict[str, Any], ...]:
             }
         )
     return tuple(cases)
+
+
+SUMMARY_BASE_FIELDS = [
+    "case_index",
+    "case_id",
+    "status",
+    "frame_count",
+    "target_rows",
+    "star_rows",
+    "rendered_target_rows",
+    "detectable_target_rows",
+    "mean_target_snr",
+    "min_target_snr",
+    "max_target_snr",
+    "min_distance_km",
+    "max_angular_radius_px",
+    "resolved_target_rows",
+    "output_dir",
+    "error",
+]
+
+DIAGNOSTIC_BASE_FIELDS = [
+    "case_index",
+    "case_id",
+    "frame",
+    "target_name",
+    "kind",
+    "x",
+    "y",
+    "total_electrons",
+    "expected_electrons",
+    "snr",
+    "snr_valid",
+    "detectable",
+    "rendered",
+    "saturated",
+    "resolved",
+    "angular_radius_px",
+    "distance_km",
+    "rejection_reason",
+]
+
+FAILED_BASE_FIELDS = ["case_index", "case_id", "error"]
+
+
+def _config_hash(config: Any) -> str:
+    payload = json.dumps(
+        asdict(config),
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8",
+    )
+
+
+def _write_table(path: Path, rows: list[dict[str, Any]], fieldnames: list[str]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _truth_rows(result, case: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = []
+    for frame in result.frames:
+        for truth in frame.targets:
+            row = {
+                "case_index": case["case_index"],
+                "case_id": case["case_id"],
+                "frame": frame.index,
+                "target_name": truth.name,
+                "kind": truth.kind,
+                "x": truth.x,
+                "y": truth.y,
+                "total_electrons": truth.total_electrons,
+                "expected_electrons": truth.expected_electrons,
+                "snr": truth.snr,
+                "snr_valid": truth.snr_valid,
+                "detectable": truth.detectable,
+                "rendered": truth.rendered,
+                "saturated": truth.saturated,
+                "resolved": truth.resolved,
+                "angular_radius_px": truth.angular_radius_px,
+                "distance_km": truth.distance_km,
+                "rejection_reason": truth.rejection_reason,
+            }
+            row.update(case["axis_values"])
+            rows.append(row)
+    return rows
+
+
+def _summary_row(result, case: dict[str, Any], case_dir: Path) -> dict[str, Any]:
+    truths = [truth for frame in result.frames for truth in frame.targets]
+    targets = [truth for truth in truths if truth.kind != "star"]
+    snr_values = [truth.snr for truth in targets if truth.snr is not None]
+    distances = [truth.distance_km for truth in targets if truth.distance_km is not None]
+    row = {
+        "case_index": case["case_index"],
+        "case_id": case["case_id"],
+        "status": "ok",
+        "frame_count": len(result.frames),
+        "target_rows": len(targets),
+        "star_rows": len(truths) - len(targets),
+        "rendered_target_rows": sum(truth.rendered for truth in targets),
+        "detectable_target_rows": sum(truth.detectable for truth in targets),
+        "mean_target_snr": sum(snr_values) / len(snr_values) if snr_values else "",
+        "min_target_snr": min(snr_values) if snr_values else "",
+        "max_target_snr": max(snr_values) if snr_values else "",
+        "min_distance_km": min(distances) if distances else "",
+        "max_angular_radius_px": (
+            max((truth.angular_radius_px for truth in targets), default="")
+        ),
+        "resolved_target_rows": sum(truth.resolved for truth in targets),
+        "output_dir": str(case_dir),
+        "error": "",
+    }
+    row.update(case["axis_values"])
+    return row
+
+
+def _write_manifest(
+    path: Path,
+    spec: ExperimentSpec,
+    cases: list[ExperimentCaseResult],
+) -> None:
+    _write_json(
+        path,
+        {
+            "name": spec.name,
+            "package_version": PACKAGE_VERSION,
+            "generated_at_utc": datetime.now(timezone.utc)
+            .isoformat()
+            .replace("+00:00", "Z"),
+            "case_count": len(cases),
+            "failed_case_count": sum(case.status == "failed" for case in cases),
+            "case_error_policy": spec.case_error_policy,
+            "spec": asdict(spec),
+            "cases": [asdict(case) for case in cases],
+            "product_roles": ["scene_float", "detector_float", "raw_dn"],
+        },
+    )
+
+
+def run_experiment(
+    source: ConfigInput | ExperimentSpec,
+    output_dir: str | Path,
+    *,
+    base_dir: str | Path | None = None,
+    input_mode: str | None = None,
+) -> ExperimentResult:
+    """Run a backend-only sequence simulation experiment."""
+
+    spec = (
+        source
+        if isinstance(source, ExperimentSpec)
+        else load_experiment(source, base_dir=base_dir)
+    )
+    root = Path(output_dir)
+    if root.exists() and any(root.iterdir()):
+        raise FileExistsError(f"experiment output directory already exists: {root}")
+    cases_root = root / "cases"
+    cases_root.mkdir(parents=True, exist_ok=True)
+
+    axis_names = [axis.name for axis in spec.sweep]
+    case_results: list[ExperimentCaseResult] = []
+    summary_rows: list[dict[str, Any]] = []
+    diagnostic_rows: list[dict[str, Any]] = []
+    failed_rows: list[dict[str, Any]] = []
+
+    for case in expand_cases(spec):
+        case_dir = cases_root / case["case_id"]
+        try:
+            config = prepare_config(
+                case["config"],
+                input_mode=input_mode,
+                base_dir=base_dir,
+            )
+            config_hash = _config_hash(config)
+            sim_result = Simulator(config).run()
+            case_dir.mkdir(parents=True, exist_ok=False)
+            _write_json(case_dir / "normalized_config.json", asdict(config))
+            _write_json(
+                case_dir / "run_provenance.json",
+                {
+                    "operation": "run_experiment_case",
+                    "experiment": spec.name,
+                    "case_index": case["case_index"],
+                    "case_id": case["case_id"],
+                    "axis_values": case["axis_values"],
+                    "config_hash": config_hash,
+                },
+            )
+            write_run(sim_result, case_dir)
+            diagnostic_rows.extend(_truth_rows(sim_result, case))
+            summary_rows.append(_summary_row(sim_result, case, case_dir))
+            truths = [truth for frame in sim_result.frames for truth in frame.targets]
+            target_count = sum(truth.kind != "star" for truth in truths)
+            case_results.append(
+                ExperimentCaseResult(
+                    case_index=case["case_index"],
+                    case_id=case["case_id"],
+                    config_hash=config_hash,
+                    axis_values=case["axis_values"],
+                    status="ok",
+                    output_dir=case_dir,
+                    frame_count=len(sim_result.frames),
+                    target_rows=target_count,
+                    star_rows=len(truths) - target_count,
+                )
+            )
+        except Exception as error:
+            if spec.case_error_policy == "fail_run":
+                raise
+            failed_row = {
+                "case_index": case["case_index"],
+                "case_id": case["case_id"],
+                "error": str(error),
+            }
+            failed_row.update(case["axis_values"])
+            failed_rows.append(failed_row)
+            case_results.append(
+                ExperimentCaseResult(
+                    case_index=case["case_index"],
+                    case_id=case["case_id"],
+                    config_hash="",
+                    axis_values=case["axis_values"],
+                    status="failed",
+                    output_dir=case_dir,
+                    frame_count=0,
+                    target_rows=0,
+                    star_rows=0,
+                    error=str(error),
+                )
+            )
+
+    _write_table(root / "case_summary.csv", summary_rows, SUMMARY_BASE_FIELDS + axis_names)
+    _write_table(
+        root / "snr_diagnostics.csv",
+        diagnostic_rows,
+        DIAGNOSTIC_BASE_FIELDS + axis_names,
+    )
+    _write_table(root / "failed_cases.csv", failed_rows, FAILED_BASE_FIELDS + axis_names)
+    _write_manifest(root / "experiment_manifest.json", spec, case_results)
+    return ExperimentResult(spec=spec, cases=tuple(case_results), output_dir=root)

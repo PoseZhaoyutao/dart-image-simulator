@@ -6,6 +6,7 @@ import numpy as np
 
 from .models import DetectorConfig
 from .products import DetectorProducts
+from .signal_budget import dark_electrons_per_px
 
 
 def sample_electron_response(
@@ -13,11 +14,22 @@ def sample_electron_response(
     exposure_s: float,
     config: DetectorConfig,
     rng: np.random.Generator,
+    *,
+    deterministic: bool = False,
 ) -> np.ndarray:
-    """Sample photon, dark-current, and PRNU response in electrons."""
+    """Sample photon, dark-current, and PRNU response in electrons.
+
+    When *deterministic* is True, returns the expected electron count
+    (scene + dark) without Poisson sampling or PRNU.  This produces a
+    noise-free "mean image" useful for debugging and SNR validation.
+    """
 
     expected = np.clip(np.asarray(scene_electrons, dtype=np.float64), 0, None)
-    expected = expected + config.dark_current_e_per_s * float(exposure_s)
+    expected = expected + dark_electrons_per_px(
+        config.dark_current_e_per_s, float(exposure_s)
+    )
+    if deterministic:
+        return expected
     electrons = rng.poisson(expected).astype(np.float64)
     if config.prnu_fraction:
         electrons *= 1.0 + rng.normal(0, config.prnu_fraction, electrons.shape)
@@ -28,11 +40,19 @@ def electrons_to_detector_dn(
     electrons: np.ndarray,
     config: DetectorConfig,
     rng: np.random.Generator,
+    *,
+    deterministic: bool = False,
 ) -> np.ndarray:
-    """Convert sampled electrons to floating DN without clipping or quantization."""
+    """Convert sampled electrons to floating DN without clipping or quantization.
+
+    When *deterministic* is True, only applies gain and bias — no FPN,
+    read noise, or hot pixels — yielding the expected DN value.
+    """
 
     dn = np.asarray(electrons, dtype=np.float64) / config.gain_e_per_dn
     dn += config.bias_dn
+    if deterministic:
+        return dn
     if config.row_fpn_dn:
         dn += rng.normal(0, config.row_fpn_dn, (dn.shape[0], 1))
     if config.row_half_offset_dn:
@@ -81,15 +101,18 @@ def simulate_detector_products(
     *,
     seed: int | None = None,
     valid_mask: np.ndarray | None = None,
+    deterministic: bool = False,
 ) -> DetectorProducts:
     """Generate all products from one random detector realization."""
 
     scene_float = np.asarray(scene_electrons, dtype=np.float32)
     rng = np.random.default_rng(seed)
-    electrons = sample_electron_response(scene_float, exposure_s, config, rng)
-    detector_float = electrons_to_detector_dn(electrons, config, rng).astype(
-        np.float32
+    electrons = sample_electron_response(
+        scene_float, exposure_s, config, rng, deterministic=deterministic
     )
+    detector_float = electrons_to_detector_dn(
+        electrons, config, rng, deterministic=deterministic
+    ).astype(np.float32)
     raw_dn = quantize_raw_dn(detector_float, config, valid_mask)
     return DetectorProducts(scene_float, detector_float, raw_dn)
 
@@ -100,6 +123,7 @@ def apply_detector(
     config: DetectorConfig,
     *,
     seed: int | None = None,
+    deterministic: bool = False,
 ) -> np.ndarray:
     """Compatibility wrapper returning clipped floating-point DN."""
 
@@ -108,6 +132,7 @@ def apply_detector(
         exposure_s,
         config,
         seed=seed,
+        deterministic=deterministic,
     )
     clipped = np.clip(products.detector_float, 0, config.saturation_dn)
     if config.quantize:

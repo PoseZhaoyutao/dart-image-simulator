@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dart-sim"
 version = "0.1.0"
-description = "Standalone DART/DRACO image simulation configuration and tools"
+description = "Space-Based Image Simulation: configurable space-based optical image simulator (DART/DRACO reference mission)"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
 dependencies = [
@@ -19,7 +19,8 @@ dependencies = [
 
 [project.optional-dependencies]
 spice = ["spiceypy>=6"]
-gui = ["streamlit>=1.40", "plotly>=5"]
+gaia = ["astroquery>=0.4.7"]
+gui = ["streamlit>=1.40", "plotly>=5", "astroquery>=0.4.7"]
 docs = ["python-docx>=1.1", "reportlab>=4", "pypdf>=5"]
 dev = ["pytest>=7", "pytest-cov>=5", "ruff>=0.9", "mypy>=1.10", "build>=1"]
 test = ["pytest>=7"]

@@ -1,4 +1,7 @@
 from pathlib import Path
+from datetime import datetime, timezone
+import sys
+import types
 
 import pytest
 
@@ -6,6 +9,7 @@ from dart_sim.errors import DartSimError
 from dart_sim.spice_backend import (
     materialize_absolute_meta_kernel,
     parse_meta_kernel_paths,
+    SpicePyProvider,
 )
 
 
@@ -103,3 +107,54 @@ KERNELS_TO_LOAD = ( 'kernel.tls' )
     text = generated.read_text(encoding="utf-8")
     assert str(kernel.resolve()).replace("\\", "/") in text
     assert meta.read_text(encoding="ascii") == original
+
+
+def test_spice_provider_loads_meta_kernel_entries_individually(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    (tmp_path / "lsk").mkdir()
+    (tmp_path / "spk").mkdir()
+    (tmp_path / "lsk" / "naif.tls").write_text("KPL/LSK", encoding="ascii")
+    (tmp_path / "spk" / "target.bsp").write_bytes(b"DAF/SPK")
+    meta = tmp_path / "meta.tm"
+    meta.write_text(
+        """KPL/MK
+\\begindata
+PATH_VALUES = ( '.' )
+PATH_SYMBOLS = ( 'K' )
+KERNELS_TO_LOAD = ( '$K/lsk/naif.tls' '$K/spk/target.bsp' )
+\\begintext
+""",
+        encoding="ascii",
+    )
+    loaded: list[Path] = []
+
+    fake_spice = types.SimpleNamespace(
+        furnsh=lambda path: loaded.append(Path(path)),
+        kclear=lambda: None,
+    )
+    monkeypatch.setitem(sys.modules, "spiceypy", fake_spice)
+
+    provider = SpicePyProvider([meta])
+    provider.close()
+
+    assert [path.name for path in loaded] == ["naif.tls", "target.bsp"]
+
+
+def test_spice_provider_formats_aware_utc_datetime_for_str2et(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    requested: list[str] = []
+    fake_spice = types.SimpleNamespace(
+        furnsh=lambda path: None,
+        kclear=lambda: None,
+        str2et=lambda text: requested.append(text) or 123.0,
+    )
+    monkeypatch.setitem(sys.modules, "spiceypy", fake_spice)
+    provider = SpicePyProvider([])
+
+    et = provider.to_et(datetime(2022, 9, 26, 23, 14, 0, 2500, tzinfo=timezone.utc))
+
+    assert et == 123.0
+    assert requested == ["2022-09-26T23:14:00.002500Z"]

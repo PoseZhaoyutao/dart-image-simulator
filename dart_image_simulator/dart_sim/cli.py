@@ -24,6 +24,7 @@ from .services import (
     analyze_snr,
     build_catalog,
     process_real_raw,
+    run_experiment_service,
     simulate,
     validate_config,
     write_products,
@@ -52,6 +53,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     simulation.add_argument("--output-dir", required=True)
 
+    experiment = sub.add_parser("experiment", help="run backend sequence experiment")
+    experiment_sub = experiment.add_subparsers(
+        dest="experiment_command",
+        required=True,
+    )
+    experiment_run = experiment_sub.add_parser("run", help="run parameter sweep")
+    experiment_run.add_argument("--config", required=True)
+    experiment_run.add_argument("--output-dir", required=True)
+
     catalog = sub.add_parser("catalog", help="构建或筛选 Tycho-2 本地星表")
     catalog_sub = catalog.add_subparsers(dest="catalog_command", required=True)
     catalog_build = catalog_sub.add_parser("build", help="构建 SQLite 缓存")
@@ -63,6 +73,19 @@ def build_parser() -> argparse.ArgumentParser:
     catalog_subset.add_argument("--cache", required=True)
     catalog_subset.add_argument("--output", required=True)
     catalog_subset.add_argument("--max-mag", type=float, default=15.0)
+    catalog_gaia = catalog_sub.add_parser(
+        "gaia", help="查询 Gaia 并生成投影 csv_pixel 星表"
+    )
+    catalog_gaia.add_argument("--ra", type=float, required=True)
+    catalog_gaia.add_argument("--dec", type=float, required=True)
+    catalog_gaia.add_argument("--radius-deg", type=float, default=0.05)
+    catalog_gaia.add_argument("--mag-limit", type=float, default=16.0)
+    catalog_gaia.add_argument("--width", type=int, default=1024)
+    catalog_gaia.add_argument("--height", type=int, default=1024)
+    catalog_gaia.add_argument("--pixel-pitch-um", type=float, default=13.0)
+    catalog_gaia.add_argument("--focal-length-m", type=float, default=2.6283343)
+    catalog_gaia.add_argument("--roll-deg", type=float, default=0.0)
+    catalog_gaia.add_argument("--output", required=True)
 
     snr = sub.add_parser("snr", help="电子域 SNR 与极限星等")
     snr_sub = snr.add_subparsers(dest="snr_command", required=True)
@@ -91,8 +114,40 @@ def build_parser() -> argparse.ArgumentParser:
     raw_process.add_argument("--orientation", default="detector_native")
     raw_process.add_argument("--overwrite", action="store_true")
 
+    raw_folder = raw_sub.add_parser(
+        "process-folder", help="批量处理整个文件夹内的 RAW（结果存入 dest，不改动原图）"
+    )
+    raw_folder.add_argument("--input-dir", required=True)
+    raw_folder.add_argument(
+        "--dest", default=None, help="默认在输入文件夹内的 processed 子目录"
+    )
+    raw_folder.add_argument(
+        "--preset",
+        choices=["conservative", "standard", "strong"],
+        default="standard",
+    )
+    raw_folder.add_argument("--gain-e-per-dn", type=float, default=15.0)
+    raw_folder.add_argument("--bit-depth", type=int, default=16)
+    raw_folder.add_argument("--orientation", default="detector_native")
+    raw_folder.add_argument(
+        "--no-overwrite",
+        action="store_true",
+        help="若每个文件的结果子目录已存在则报错而不是覆盖",
+    )
+
     gui = sub.add_parser("gui", help="启动中文 Streamlit 工作台")
     gui.add_argument("--port", type=int, default=8501)
+
+    fetch = sub.add_parser("fetch", help="首次下载缺失的核心文件（SPICE 内核）")
+    fetch_sub = fetch.add_subparsers(dest="fetch_command", required=True)
+    fetch_dart = fetch_sub.add_parser(
+        "dart-spice", help="下载最小 DART 内核集并生成本地 meta-kernel"
+    )
+    fetch_dart.add_argument("--dest", required=True)
+    fetch_dart.add_argument("--meta-kernel-name", default="dart_local.tm")
+    fetch_dart.add_argument(
+        "--force", action="store_true", help="重新下载已存在文件"
+    )
     return parser
 
 
@@ -239,6 +294,24 @@ def _run(args: argparse.Namespace) -> dict:
             "配置哈希": service.data["config_hash"],
             "summary": written.data["paths"]["summary"],
         }
+    if args.command == "experiment" and args.experiment_command == "run":
+        service = run_experiment_service(args.config, args.output_dir)
+        result = service.data["result"]
+        return {
+            "operation": "run_experiment",
+            "case_count": service.data["case_count"],
+            "failed_case_count": service.data["failed_case_count"],
+            "output_dir": str(result.output_dir.resolve()),
+            "cases": [
+                {
+                    "case_index": case.case_index,
+                    "case_id": case.case_id,
+                    "status": case.status,
+                    "error": case.error,
+                }
+                for case in result.cases
+            ],
+        }
     if args.command == "catalog" and args.catalog_command == "build":
         sources = sorted(Path(args.source_root).glob(args.pattern))
         if not sources:
@@ -253,6 +326,25 @@ def _run(args: argparse.Namespace) -> dict:
         return service.data
     if args.command == "catalog" and args.catalog_command == "subset":
         return _catalog_subset(args)
+    if args.command == "catalog" and args.catalog_command == "gaia":
+        from .gaia import (
+            build_gaia_pixel_catalog,
+            pixel_scale_rad,
+            write_pixel_catalog_csv,
+        )
+
+        rows = build_gaia_pixel_catalog(
+            args.ra, args.dec, args.radius_deg, args.mag_limit,
+            args.width, args.height,
+            pixel_scale_rad(args.pixel_pitch_um, args.focal_length_m),
+            roll_deg=args.roll_deg,
+        )
+        output = write_pixel_catalog_csv(rows, args.output)
+        return {
+            "状态": "Gaia 投影星表已生成",
+            "视场内星数": len(rows),
+            "输出": str(output.resolve()),
+        }
     if args.command == "snr" and args.snr_command == "plot":
         return _snr_plot(args)
     if args.command == "raw" and args.raw_command == "process":
@@ -286,6 +378,31 @@ def _run(args: argparse.Namespace) -> dict:
             "真值可用": False,
             "产品": written.data["paths"],
         }
+    if args.command == "raw" and args.raw_command == "process-folder":
+        from .raw_batch import process_raw_folder
+
+        report = process_raw_folder(
+            args.input_dir,
+            args.dest,
+            preset=args.preset,
+            gain_e_per_dn=args.gain_e_per_dn,
+            bit_depth=args.bit_depth,
+            orientation=args.orientation,
+            overwrite=not args.no_overwrite,
+        )
+        status = "批处理完成"
+        if not report.outcomes:
+            status = "未找到 RAW 输入"
+        elif report.failed:
+            status = "部分失败"
+        return {
+            "状态": status,
+            "目标目录": str(report.dest.resolve()),
+            "成功": len(report.processed),
+            "失败": [
+                {"文件": str(o.source), "错误": o.error} for o in report.failed
+            ],
+        }
     if args.command == "gui":
         app = Path(__file__).resolve().parents[1] / "app.py"
         completed = subprocess.run(
@@ -303,6 +420,25 @@ def _run(args: argparse.Namespace) -> dict:
         if completed.returncode:
             raise RuntimeError(f"Streamlit 退出码：{completed.returncode}")
         return {"状态": "GUI 已退出"}
+    if args.command == "fetch" and args.fetch_command == "dart-spice":
+        from .data_fetch import fetch_dart_spice
+
+        report, mk = fetch_dart_spice(
+            args.dest,
+            skip_existing=not args.force,
+            meta_kernel_name=args.meta_kernel_name,
+        )
+        return {
+            "状态": "下载完成" if report.ok else "部分失败",
+            "下载": len(report.downloaded),
+            "跳过": len(report.skipped),
+            "失败": [
+                {"文件": o.asset.rel_dest, "错误": o.error}
+                for o in report.failed
+            ],
+            "meta_kernel": str(mk) if mk else None,
+            "目录": str(report.root.resolve()),
+        }
     raise ValueError("未知命令")
 
 

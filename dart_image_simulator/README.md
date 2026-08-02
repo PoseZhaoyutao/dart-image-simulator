@@ -1,108 +1,78 @@
-# DART/DRACO Image Simulator
+# DART 图像仿真器 (dart-sim)
 
-Standalone scientific image simulator for small-body optical navigation,
-small-target detection, and floating-point training-data generation. The
-package is independent of the repository's existing `adsunet` implementation.
+天基光学图像仿真系统，以 DART/DRACO 任务为参考任务，支持点目标与扩展目标的多帧成像链路仿真。
 
-## Features
+## 核心功能
 
-- adjustable scalar, sequence, and sweep exposures;
-- full-frame floating-point simulation with multiple targets;
-- fixed-pixel, pixel-trajectory, inertial-direction, template, and SPICE input;
-- projected CSV or reproducible random star catalogs;
-- integrated Gaussian, elliptical Gaussian, Moffat, Airy, and motion PSFs;
-- photon, dark-current, read-noise, PRNU, hot-pixel, column-FPN, row-FPN, and
-  dual-readout half-frame response;
-- float32 FITS, 8-bit PNG, 16-bit TIFF, target truth, and star truth;
-- Python API, `dart-sim` CLI, and Streamlit scientific workbench.
+- **物理一致的天空背景**：`sky_e_per_px_s` 参数在 scene 层注入天空电子，与目标源和暗电流合并后统一进行 Poisson 采样，避免重复噪声。
+- **共享信号预算**：`signal_budget.py` 模块统一图像模拟与解析 SNR 的物理公式，确保两者使用完全相同的天空、暗电流、读出噪声和孔径参数。
+- **确定性模式**：`deterministic=True` 时跳过 Poisson 采样和读出噪声，输出期望值，方差为零，用于调试和 SNR 验证。
+- **三层探测器产品**：`scene_float`（电子）→ `detector_float`（浮点 DN）→ `raw_dn`（量化 DN），各层单位明确。
+- **运行可追溯性**：每次运行生成唯一 `run_id`，记录配置 SHA-256、各图层 SHA-256、Gaia 查询溯源，保存后自动校验文件完整性。
+- **安全保存**：运行与保存分离，每次保存使用 UUID 命名的独立目录，绝不静默覆盖。
+- **GUI 显示控制**：支持自动/锁定首帧/手动三种显示范围模式，实时显示 vmin/vmax。
 
-## Install
+## 快速开始
 
-```powershell
-cd dart_image_simulator
-python -m pip install -e ".[gui,spice]"
-```
+```bash
+# 安装
+pip install -e ".[gui]"
 
-## Quick Start
-
-```powershell
-dart-sim validate-config configs/short_exposure.yaml
-dart-sim simulate --config configs/short_exposure.yaml --output-dir output/short
-dart-sim inspect output/short/fits/frame_0000.fits
+# 启动 GUI
 streamlit run app.py
+
+# 命令行运行
+dart-sim simulate --config configs/your_config.yaml --output output/
+
+# 运行测试
+python -m pytest tests/ -v
 ```
 
-Python:
+## 数据流
 
-```python
-from dart_sim import Simulator, prepare_config
-from dart_sim.io import write_run
-
-config = prepare_config("configs/long_exposure_90ms.yaml")
-result = Simulator(config).run()
-write_run(result, "output/long_90ms")
+```
+scene_float (e-) ──→ [sky + source 叠加] ──→ [Poisson(源+天空+暗电流)] ──→ electrons
+    ├── stochastic:  [gain + bias + FPN + read_noise] ──→ detector_float (DN) ──→ [quantize] ──→ raw_dn
+    └── deterministic: [gain + bias 仅] ──→ detector_float (DN, 方差=0) ──→ [quantize] ──→ raw_dn
 ```
 
-## Input Modes
+## 关键参数
 
-| Mode | Main input | Typical use |
-|---|---|---|
-| `direct` | pixel coordinates and electrons | controlled algorithm tests |
-| `physical` | optics, detector, magnitude | physical sensitivity studies |
-| `preset` | supplied YAML | reproducible examples |
-| `template` | FITS metadata | match a real camera product |
-| `spice` | SPK/CK/FK/IK/SCLK/LSK kernels | mission geometry and attitude |
+| 参数 | 单位 | 默认值 | 说明 |
+|------|------|--------|------|
+| `sky_e_per_px_s` | e-/px/s | 0.0 | 天空背景电子率，0 时关闭 |
+| `deterministic` | bool | False | 确定性模式，跳过所有随机噪声 |
+| `aperture_pixels` | px | 25.0 | 测光孔径像素数 |
+| `detection_mode` | - | deterministic | 检测模式：deterministic / probabilistic |
+| `phase_law` | - | lambert | 相位定律：lambert / linear_mag / hg |
 
-The projected catalog CSV schema is:
+## 项目结构
 
-```csv
-name,x,y,apparent_magnitude
-TYC-0001,132.25,87.75,10.8
+```
+dart_image_simulator/
+├── app.py                    # Streamlit GUI 入口
+├── dart_sim/
+│   ├── signal_budget.py      # 共享信号预算（天空/暗电流/方差/SNR）
+│   ├── simulator.py          # 多目标浮点图像仿真器
+│   ├── detector.py           # 探测器链路（Poisson → gain → bias → noise → ADC）
+│   ├── snr.py                # 解析 SNR 预算
+│   ├── photometry.py         # 视星等与电子数转换
+│   ├── io.py                 # FITS/PNG/CSV 写入 + run_manifest.json
+│   ├── gaia.py               # Gaia 星表查询与投影
+│   └── services.py           # 服务层（配置校验/仿真/保存）
+├── tests/                    # 250+ 测试
+├── configs/                  # YAML 配置示例
+└── pyproject.toml
 ```
 
-## Outputs
+## 测试
 
-Each run writes:
-
-```text
-run/
-|-- fits/frame_0000.fits
-|-- images/frame_0000.png
-|-- images/frame_0000.tiff
-|-- truth/targets.csv
-|-- truth/stars.csv
-`-- summary.json
+```bash
+python -m pytest tests/ -v --ignore=tests/test_streamlit_app.py
 ```
 
-FITS is the scientific product. PNG and TIFF are display products with a
-percentile stretch and must not be used as radiometric truth.
+测试覆盖：天空背景物理一致性、Poisson 方差验证、Monte Carlo SNR 与解析 SNR 对比、固定 seed 重复性、保存哈希校验、Gaia 查询溯源、配置哈希稳定性等。
 
-## SPICE Preflight
+## 许可证
 
-```powershell
-python tools/spice_preflight.py --meta-kernel path/to/mission.tm
-python examples/simulate_spice_scene.py --config configs/spice_multi_target.yaml
-```
-
-The preflight reports every resolved and missing kernel before SpiceyPy is
-asked to load the meta-kernel.
-
-## Verification
-
-```powershell
-python -m pytest tests -q
-python examples/simulate_short_exposure.py
-python examples/simulate_full_frame_90ms.py --reference-fits path/to/reference.fits
-python examples/compare_psf_models.py
-```
-
-The calibrated 90.003543 ms preset is matched to the supplied DART frame by
-robust noise, row/column medians, sparse bright pixels, and gross morphology.
-It is a parameterized simulator, not a pixel-copying reproduction.
-
-Detailed Chinese documentation is in
-[`docs/USER_MANUAL_zh.md`](docs/USER_MANUAL_zh.md).
-
-## License
-
-BSD-3-Clause. See `LICENSE`.
+见 [LICENSE](LICENSE)。

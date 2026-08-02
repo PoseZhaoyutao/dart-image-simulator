@@ -1,0 +1,36 @@
+# DART reference scene using the bundled, pre-projected star catalog.
+# The catalog path is RELATIVE so the prepared star field imports out of the box
+# (no Tycho-2 build required). Resolved relative to the package root.
+dimensions: [1024, 1024]
+seed: 20260612
+exposure_ms: 90.0
+camera:
+  pixel_pitch_um: 13.0
+optics:
+  focal_length_m: 2.6283343
+  aperture_m: 0.20828
+  throughput: 0.5
+  quantum_efficiency: 0.5
+detector:
+  gain_e_per_dn: 15
+  read_noise_e: 8
+  dark_current_e_per_s: 0.02
+  saturation_dn: 4095
+  bias_dn: 30
+  column_fpn_dn: 0.1
+  quantize: false
+psf:
+  model: gaussian_integrated
+  sigma_px: 1.2
+catalog:
+  mode: csv_pixel
+  # relative to this config file's directory (configs/)
+  path: catalogs/dart_demo_starfield.csv
+targets:
+  # Realistic off-centre placement from a real DART/DRACO terminal frame
+  # (DRACO tracks Didymos near, but not exactly at, the optical centre).
+  - name: DID
+    model: fixed_pixel
+    x: 636.0
+    y: 360.0
+    apparent_magnitude: 6.0

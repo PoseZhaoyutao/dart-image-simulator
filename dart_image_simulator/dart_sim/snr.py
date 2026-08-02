@@ -11,6 +11,7 @@ import numpy as np
 
 from .models import DetectorConfig, ObservabilityConfig, OpticsConfig
 from .photometry import electrons_from_magnitude
+from .signal_budget import dark_electrons_per_px, sky_electrons_per_px
 
 
 @dataclass(frozen=True)
@@ -46,7 +47,7 @@ def snr_budget(
 
     aperture_source_e = source_e * options.encircled_energy
     aperture_pixels = float(options.aperture_pixels)
-    sky_e_per_px = options.sky_e_per_px_s * exposure
+    sky_e_per_px = sky_electrons_per_px(options.sky_e_per_px_s, exposure)
     variance = aperture_source_e + aperture_pixels * sky_e_per_px
 
     dark_e_per_px = 0.0
@@ -55,7 +56,7 @@ def snr_budget(
     quantization_variance_e2 = 0.0
 
     if options.detection_product in {"detector_float", "raw_dn"}:
-        dark_e_per_px = detector.dark_current_e_per_s * exposure
+        dark_e_per_px = dark_electrons_per_px(detector.dark_current_e_per_s, exposure)
         read_variance_e2_per_px = detector.read_noise_e**2
         residual_fpn_variance_e2 = (
             options.residual_prnu_fraction * aperture_source_e

@@ -25,10 +25,8 @@ psf:
   model: gaussian_integrated
   sigma_px: 1.15
 catalog:
-  mode: random_pixel
-  count: 26
-  magnitude_range: [8.5, 12.5]
-  seed: 20260627
+  mode: csv_pixel
+  path: catalogs/dart_demo_starfield.csv
 targets:
   - name: DID
     model: fixed_pixel
